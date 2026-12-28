@@ -66,6 +66,15 @@ Shot 'windows-1-resting'
 Set-Clipboard 'Copied from another Windows app'
 Start-Sleep -Milliseconds 900
 Shot 'windows-2-copied'
+# These copies happen in two steps, and fail if the island grabs the clipboard in between.
+$bad = 0
+foreach ($i in 1..15) {
+  try { [Windows.Forms.Clipboard]::SetText("Two-step copy $i") } catch { $bad++ }
+  Start-Sleep -Milliseconds 150
+}
+Check 'never breaks copying in other apps' ($bad -eq 0) "$bad of 15 copies failed"
+Set-Clipboard 'Copied from another Windows app'
+Start-Sleep 1
 $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 [W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
 [W]::SetCursorPos($mid, $before + 22) | Out-Null

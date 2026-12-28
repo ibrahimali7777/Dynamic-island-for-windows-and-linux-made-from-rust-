@@ -16,6 +16,9 @@ const WIDTH: f64 = 480.0;
 const HEIGHT: f64 = 480.0;
 const STRIP: f64 = 44.0; // height kept clear for the island
 const NOTE_CHARS: usize = 200_000;
+/// Many apps copy in two steps. Reading between them blocks the second step and
+/// makes the other app's copy fail, so wait until the clipboard has been quiet.
+const CLIPBOARD_QUIET: Duration = Duration::from_millis(80);
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -295,16 +298,27 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let tick = Duration::from_millis(50);
     let mut next = Instant::now() + tick;
     let mut was_inside = false;
+    let mut read_at: Option<Instant> = None;
+    let send = |event| {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || on_event(&handle, event));
+    };
     loop {
-        match events.recv_timeout(next.saturating_duration_since(Instant::now())) {
-            Ok(event) => {
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || on_event(&handle, event));
-                continue;
-            }
+        let wake = read_at.map_or(next, |at| at.min(next));
+        match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
+            Ok(Event::Clipboard) => read_at = Some(Instant::now() + CLIPBOARD_QUIET),
+            Ok(event) => send(event),
             Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) => next = Instant::now() + tick,
+            Err(RecvTimeoutError::Timeout) => {}
         }
+        if read_at.is_some_and(|at| at <= Instant::now()) {
+            read_at = None;
+            send(Event::Clipboard);
+        }
+        if Instant::now() < next {
+            continue;
+        }
+        next = Instant::now() + tick;
         let Some(b) = win::bounds(hwnd) else { continue };
         let p = win::cursor();
         let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;

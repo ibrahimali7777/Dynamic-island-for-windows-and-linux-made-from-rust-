@@ -2,12 +2,16 @@ name: Speed test
 # Compares the newest finished installers of both versions on one Windows machine.
 on:
   push:
-    paths: ['bench/**', '.github/workflows/speed-test.yml']
+    paths: ['bench/**']
+  workflow_run:
+    workflows: ['Windows build']
+    types: [completed]
 permissions:
   contents: read
   actions: read
 jobs:
   compare:
+    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: windows-latest
     timeout-minutes: 15
     env:
