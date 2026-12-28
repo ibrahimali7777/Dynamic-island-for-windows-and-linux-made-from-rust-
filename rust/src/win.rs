@@ -3,13 +3,16 @@
 use std::sync::mpsc::Sender;
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::Graphics::Gdi::{
+    CreateRoundRectRgn, GetMonitorInfoW, GetStockObject, MonitorFromPoint, SetWindowRgn, UpdateWindow, BLACK_BRUSH, HBRUSH, MONITORINFO,
+    MONITOR_DEFAULTTOPRIMARY,
+};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -251,6 +254,55 @@ pub fn foreground() -> HWND {
 
 pub fn set_foreground(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
+}
+
+/// Opens a folder in File Explorer.
+pub fn open_folder(folder: &std::path::Path) -> bool {
+    let done = unsafe { ShellExecuteW(None, w!("explore"), &HSTRING::from(folder), None, None, SW_SHOWNORMAL) };
+    done.0 as usize > 32
+}
+
+// ---------- Quick-start pill ----------
+// The web view takes a moment to start, so Windows draws the resting island until then.
+
+const SPLASH: PCWSTR = w!("DynamicIslandRustSplash");
+
+unsafe extern "system" fn on_splash(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg == WM_TIMER {
+        let _ = unsafe { DestroyWindow(hwnd) };
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(hwnd, msg, w, l) }
+}
+
+pub fn start_splash(position: f64, window_width: f64) {
+    unsafe {
+        let class = WNDCLASSW { lpfnWndProc: Some(on_splash), hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), lpszClassName: SPLASH, ..Default::default() };
+        RegisterClassW(&class);
+        // Same place and size as the resting island in style.css.
+        let screen = screen();
+        let scale = f64::from(GetDpiForSystem()) / 96.0;
+        let px = |v: f64| (v * scale).round() as i32;
+        let (width, height) = (px(122.0), px(34.0));
+        let room = f64::from(screen.right - screen.left) - window_width * scale;
+        let x = screen.left + (room.max(0.0) * position + (window_width.min(f64::from(screen.right - screen.left) / scale) * scale - f64::from(width)) / 2.0).round() as i32;
+        let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+        let Ok(hwnd) = CreateWindowExW(style, SPLASH, w!(""), WS_POPUP, x, screen.top + px(5.0), width, height, None, None, None, None) else {
+            return;
+        };
+        SetWindowRgn(hwnd, Some(CreateRoundRectRgn(0, 0, width + 1, height + 1, height, height)), false);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ = UpdateWindow(hwnd);
+    }
+}
+
+/// Leaves a short overlap, so the real island is on screen before this goes.
+pub fn end_splash() {
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(SPLASH, None) {
+            SetTimer(Some(hwnd), 1, 200, None);
+        }
+    }
 }
 
 // ---------- Encryption tied to the current Windows user ----------

@@ -6,14 +6,14 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow};
 use windows::Win32::Foundation::HWND;
 
-const WIDTH: f64 = 480.0;
-const HEIGHT: f64 = 480.0;
+const WIDTH: f64 = 680.0;
+const HEIGHT: f64 = 400.0;
 const STRIP: f64 = 44.0; // height kept clear for the island
 const NOTE_CHARS: usize = 200_000;
 /// Many apps copy in two steps. Reading between them blocks the second step and
@@ -27,11 +27,12 @@ struct Saved {
     note: String,
     position: f64, // 0 is far left, 1 is far right
     keep_clear: bool,
+    folders: Option<Vec<PathBuf>>,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, folders: None }
     }
 }
 
@@ -142,12 +143,16 @@ impl Island {
 struct PageState {
     note: String,
     paused: bool,
+    #[serde(rename = "keepClear")]
+    keep_clear: bool,
 }
 
+/// The page asks for this first, so it is running and the quick-start pill can go.
 #[tauri::command]
 fn state(island: Shared) -> PageState {
+    win::end_splash();
     let island = lock(&island);
-    PageState { note: island.saved.note.clone(), paused: island.paused }
+    PageState { note: island.saved.note.clone(), paused: island.paused, keep_clear: island.saved.keep_clear }
 }
 
 #[tauri::command]
@@ -199,6 +204,66 @@ fn save_note(island: Shared, text: String) {
     let mut island = lock(&island);
     island.saved.note = text.chars().take(NOTE_CHARS).collect();
     island.save();
+}
+
+#[tauri::command]
+fn set_keep_clear(window: WebviewWindow, island: Shared, on: bool) {
+    let mut island = lock(&island);
+    island.saved.keep_clear = on;
+    if let Some(hwnd) = hwnd(&window) {
+        island.layout(hwnd);
+    }
+    island.save();
+}
+
+#[tauri::command]
+fn centre(window: WebviewWindow, island: Shared) {
+    let mut island = lock(&island);
+    island.saved.position = 0.5;
+    if let Some(hwnd) = hwnd(&window) {
+        island.place(hwnd);
+    }
+    island.save();
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn folders(island: Shared) -> Vec<String> {
+    let name = |f: &PathBuf| f.file_name().unwrap_or(f.as_os_str()).to_string_lossy().into_owned();
+    lock(&island).saved.folders.iter().flatten().map(name).collect()
+}
+
+/// Runs off the main thread, so the island keeps working while the picker is open.
+#[tauri::command(async)]
+fn add_folder(app: AppHandle) -> bool {
+    let Some(folder) = rfd::FileDialog::new().set_title("Add a folder").pick_folder() else { return false };
+    let state = app.state::<Mutex<Island>>();
+    let mut island = lock(&state);
+    let folders = island.saved.folders.get_or_insert_default();
+    folders.retain(|f| *f != folder);
+    folders.insert(0, folder);
+    island.save();
+    true
+}
+
+/// Only ever opens folders, never a program.
+#[tauri::command]
+fn open_folder(island: Shared, index: usize) -> bool {
+    let folder = lock(&island).saved.folders.as_ref().and_then(|f| f.get(index)).cloned();
+    folder.is_some_and(|f| f.is_dir() && win::open_folder(&f))
+}
+
+#[tauri::command]
+fn remove_folder(island: Shared, index: usize) {
+    let mut island = lock(&island);
+    if let Some(folders) = island.saved.folders.as_mut().filter(|f| index < f.len()) {
+        folders.remove(index);
+        island.save();
+    }
 }
 
 /// When off, clicks reach the window below.
@@ -332,11 +397,9 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     }
 }
 
-fn create_tray(app: &AppHandle, keep_clear: bool) -> tauri::Result<()> {
+fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[
         &MenuItem::with_id(app, "show", "Show or hide", true, None::<&str>)?,
-        &CheckMenuItem::with_id(app, "clear", "Keep windows below the island", true, keep_clear, None::<&str>)?,
-        &MenuItem::with_id(app, "centre", "Move back to centre", true, None::<&str>)?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
     ])?;
@@ -347,22 +410,9 @@ fn create_tray(app: &AppHandle, keep_clear: bool) -> tauri::Result<()> {
         let Some(hwnd) = app.get_webview_window("island").as_ref().and_then(hwnd) else { return };
         let state = app.state::<Mutex<Island>>();
         let mut island = lock(&state);
-        match event.id().as_ref() {
-            "show" => {
-                let hidden = !island.hidden_by_user;
-                island.set_hidden(hwnd, hidden);
-            }
-            "clear" => {
-                island.saved.keep_clear = !island.saved.keep_clear;
-                island.layout(hwnd);
-                island.save();
-            }
-            "centre" => {
-                island.saved.position = 0.5;
-                island.place(hwnd);
-                island.save();
-            }
-            _ => {}
+        if event.id() == "show" {
+            let hidden = !island.hidden_by_user;
+            island.set_hidden(hwnd, hidden);
         }
     });
     if let Some(icon) = app.default_window_icon() {
@@ -375,8 +425,12 @@ fn create_tray(app: &AppHandle, keep_clear: bool) -> tauri::Result<()> {
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let folder = app.path().app_data_dir()?;
     fs::create_dir_all(&folder)?;
-    let island = Island::load(folder.join("island.dat"));
-    let keep_clear = island.saved.keep_clear;
+    let mut island = Island::load(folder.join("island.dat"));
+    let paths = app.path();
+    island.saved.folders.get_or_insert_with(|| {
+        [paths.desktop_dir(), paths.document_dir(), paths.download_dir()].into_iter().flatten().collect()
+    });
+    win::start_splash(island.saved.position, WIDTH);
     app.manage(Mutex::new(island));
 
     let window = WebviewWindowBuilder::new(app, "island", WebviewUrl::default())
@@ -408,7 +462,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     lock(&app.state::<Mutex<Island>>()).layout(hwnd);
     let address = hwnd.0 as usize;
     thread::spawn(move || watch(window, address, events));
-    create_tray(app.handle(), keep_clear)?;
+    create_tray(app.handle())?;
     Ok(())
 }
 
@@ -418,6 +472,7 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            set_keep_clear, centre, quit, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end
         ])
         .on_window_event(|window, event| {

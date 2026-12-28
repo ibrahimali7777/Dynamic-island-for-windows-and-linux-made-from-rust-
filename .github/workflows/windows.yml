@@ -32,6 +32,9 @@ jobs:
       - name: Installed app test
         if: ${{ !cancelled() }}
         run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Setup.exe -Out shots -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe'
+      - name: Quit test
+        if: ${{ !cancelled() }}
+        run: ./test/quit.ps1 -Setup dist/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe' -Times 12
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ./test/scan.ps1 -File dist/Dynamic-Island-Setup.exe
@@ -89,6 +92,9 @@ jobs:
         with: { name: bench-tool, path: rust/dist/bench.exe }
       - name: Installed app test
         run: ../basic/test/windows.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Out shots -Exe 'Dynamic Island Rust\dynamic-island-rust.exe'
+      - name: Quit test
+        if: ${{ !cancelled() }}
+        run: ../basic/test/quit.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe' -Times 12
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ../basic/test/scan.ps1 -File dist/Dynamic-Island-Rust-Setup.exe

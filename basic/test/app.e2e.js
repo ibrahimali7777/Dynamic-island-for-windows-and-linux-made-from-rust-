@@ -38,7 +38,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await app.evaluate(({ screen, BrowserWindow }) => {
     screen.getCursorScreenPoint = () => {
       const b = BrowserWindow.getAllWindows()[0].getBounds();
-      return { x: b.x + (global.cursor || [0, 470])[0] + (global.cursorShift || 0), y: b.y + (global.cursor || [0, 470])[1] };
+      return { x: b.x + (global.cursor || [0, 390])[0] + (global.cursorShift || 0), y: b.y + (global.cursor || [0, 390])[1] };
     };
   });
 
@@ -54,27 +54,30 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   }
   await shot('2-copied'); await state('idle');
 
-  await page.mouse.move(240, 25); await state('open');
+  await page.mouse.move(340, 25); await state('open');
+  await shot('3-home');
+  await page.click('nav [data-tab=clipboard]');
   // Text copied before the app started may be listed too, so look at the newest four.
   await page.waitForSelector('#list li:nth-child(4)');
   assert.deepEqual((await page.locator('#list .text').allTextContents()).slice(0, 4),
     ['my-email@example.com', '<img src=x onerror=alert(1)>', 'https://example.com/report', 'Meeting is at 5 pm tomorrow']);
   await page.locator('#list li').nth(0).hover();
   await page.locator('#list li').nth(0).getByTitle('Pin').click();
-  await page.waitForSelector('#list .pinned'); await shot('3-clipboard');
+  await page.waitForSelector('#list .pinned'); await shot('4-clipboard');
 
   at('search');
   await page.fill('#search', 'MEETING');
   await page.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
   await page.click('#list .text'); await state('message');
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Meeting is at 5 pm tomorrow');
-  await page.mouse.move(240, 470); await state('idle');
+  await page.mouse.move(340, 390); await state('idle');
 
-  await page.mouse.move(240, 25); await state('open');
+  await page.mouse.move(340, 25); await state('open');
   await page.fill('#search', '');
   at('pause and private copies');
-  await page.click('#pause'); await copy('secret password'); await page.waitForTimeout(900);
-  await page.click('#pause'); await page.waitForTimeout(600);
+  await page.click('[data-tab=settings]'); await shot('5-settings');
+  await page.click('#recording'); await copy('secret password'); await page.waitForTimeout(900);
+  await page.click('#recording'); await page.waitForTimeout(600);
   assert.equal(await page.getByText('secret password').count(), 0, 'paused copies are not stored');
 
   await app.evaluate(({ clipboard, ClipboardItem }) => clipboard.write([new ClipboardItem({
@@ -86,28 +89,42 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.equal(await page.getByText('from a password manager').count(), 0, 'private copies are not stored');
 
   at('note and timer');
-  await page.click('[data-tab=note]'); await page.fill('#note-text', 'Call the client'); await page.waitForTimeout(600); await shot('4-note');
-  await page.click('[data-tab=timer]'); await shot('5-timer');
-  await page.click('#timer-go'); await page.mouse.move(240, 470); await state('live'); await shot('6-live');
-  await copy('split'); await page.waitForSelector('#bubble.split'); await shot('7-split');
+  await page.click('[data-tab=folders]');
+  assert.deepEqual(await page.locator('#folder-list .name').allTextContents(), (await app.evaluate(({ app: a }) =>
+    ['desktop', 'documents', 'downloads'].map((n) => a.getPath(n)))).filter((f, i, all) => all.indexOf(f) === i).map((f) => path.basename(f)));
+  await app.evaluate(({ dialog, shell }) => {
+    dialog.showOpenDialog = async () => ({ filePaths: [process.cwd()] });
+    shell.openPath = async (p) => { global.opened = p; return ''; };
+  });
+  await page.click('#add-folder');
+  await page.getByText('basic', { exact: true }).waitFor(); await shot('6-folders');
+  await page.click('#folder-list li:nth-child(1) .open-folder'); await state('idle');
+  assert.ok(await app.evaluate(() => global.opened === process.cwd()));
+  await page.mouse.move(340, 390); await page.waitForTimeout(300);
+  await page.mouse.move(340, 25); await state('open');
+  await page.click('nav [data-tab=overview]');
+  await page.click('[data-tab=note]'); await page.fill('#note-text', 'Call the client'); await page.waitForTimeout(600); await shot('7-note');
+  await page.click('[data-tab=timer]'); await shot('8-timer');
+  await page.click('#timer-go'); await page.mouse.move(340, 390); await state('live'); await shot('9-live');
+  await copy('split'); await page.waitForSelector('#bubble.split'); await shot('9-split');
 
   at('dragging');
   // Slide the island to the right, and check it stops at the screen edge.
   const left = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().x);
   const drag = async (by) => {
-    await page.mouse.move(240, 25); await state('open');
+    await page.mouse.move(340, 25); await state('open');
     await page.mouse.down();
     await app.evaluate((_e, n) => { global.cursorShift = n; }, by);
-    await page.mouse.move(245, 25); await page.waitForTimeout(150);
+    await page.mouse.move(345, 25); await page.waitForTimeout(150);
     await page.mouse.up();
     await app.evaluate(() => { global.cursorShift = 0; });
   };
   const before = await left();
   const screenWidth = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds.width);
-  assert.equal(before, (screenWidth - 480) / 2, 'starts in the centre');
+  assert.equal(before, (screenWidth - 680) / 2, 'starts in the centre');
   await drag(5000);
-  await page.mouse.move(240, 470); await state('live');
-  assert.equal(await left(), screenWidth - 480);
+  await page.mouse.move(340, 390); await state('live');
+  assert.equal(await left(), screenWidth - 680);
 
   at('timer end');
   // Finish the timer early by moving the page's clock forward.
@@ -132,14 +149,15 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await app.evaluate(({ screen, BrowserWindow }) => {
     screen.getCursorScreenPoint = () => {
       const b = BrowserWindow.getAllWindows()[0].getBounds();
-      return { x: b.x + 240, y: b.y + 25 };
+      return { x: b.x + 340, y: b.y + 25 };
     };
   });
   await state('open');
-  await page.waitForSelector('#list li');
+  await page.waitForSelector('#list li', { state: 'attached' });
   const kept = await page.locator('#list .text').allTextContents();
   assert.equal(kept[0], 'my-email@example.com');
   assert.ok(!kept.includes('https://example.com/report'), 'unpinned history is gone after a restart');
+  assert.equal(await page.locator('#folder-list .name').first().textContent(), 'basic', 'added folders are kept');
   assert.equal(await page.inputValue('#note-text'), 'Call the client');
   at('second close');
   await app.close();

@@ -81,14 +81,14 @@ $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 [W]::SetCursorPos($mid, $before + 22) | Out-Null
 Start-Sleep -Milliseconds 1500
 Shot 'windows-3-open'
-Check 'pointing at it opens it' ((Light $mid 200) -lt 0.2) "brightness $(Light $mid 200)"
-[W]::SetCursorPos($mid + 117, 74) | Out-Null; Start-Sleep -Milliseconds 300
+Check 'pointing at it opens it' ((Light $mid 322) -lt 0.2) "brightness $(Light $mid 322)"
+[W]::SetCursorPos($mid - 114, 64) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
 Shot 'windows-4-timer'
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 2
-Check 'moving away closes it' ((Light $mid 200) -gt 0.5) "brightness $(Light $mid 200)"
+Check 'moving away closes it' ((Light $mid 322) -gt 0.5) "brightness $(Light $mid 322)"
 
 $full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
 Start-Sleep 5

@@ -14,7 +14,6 @@ function render() {
   const state = open ? 'open' : message ? 'message' : live ? 'live' : 'idle';
   el.dataset.state = state;
   $('message').textContent = message;
-  el.classList.toggle('timing', live);
   $('bubble').classList.toggle('split', state === 'message' && live);
   $('panel').inert = !open;
 }
@@ -23,7 +22,7 @@ function setOpen(value) {
   clearTimeout(hoverTimer);
   if (open === value) return;
   open = value;
-  if (open) refreshList();
+  if (open) refresh();
   else document.activeElement?.blur();
   render();
 }
@@ -87,26 +86,38 @@ $('bar').addEventListener('lostpointercapture', () => {
 
 /* ---------- Tabs ---------- */
 const tabs = [...document.querySelectorAll('[role="tab"]')];
+const homePages = ['overview', 'note', 'timer'];
 function showTab(name) {
   for (const tab of tabs) {
-    const active = tab.dataset.tab === name;
-    tab.setAttribute('aria-selected', active);
-    $(tab.dataset.tab).hidden = !active;
+    tab.setAttribute('aria-selected', tab.dataset.tab === name || Boolean(tab.dataset.also?.split(' ').includes(name)));
+    $(tab.dataset.tab).hidden = tab.dataset.tab !== name;
   }
+  $('chips').hidden = !homePages.includes(name);
 }
 for (const tab of tabs) tab.addEventListener('click', () => showTab(tab.dataset.tab));
+$('to-folders').addEventListener('click', () => showTab('folders'));
+
+function refresh() {
+  refreshList();
+  refreshFolders();
+}
 
 /* ---------- Clipboard ---------- */
 const ICONS = {
   pin: 'M5.5 2h5l-.6 4.2L12 8.5H4l2.1-2.3zM8 8.5V14',
   remove: 'M4 4l8 8M12 4l-8 8',
 };
-let paused = false;
 let searchCount = 0;
 
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text; // never run as HTML
+  return node;
+}
+
 function iconButton(kind, label, onClick) {
-  const button = document.createElement('button');
-  button.className = 'icon';
+  const button = make('button', 'small');
   button.title = label;
   button.setAttribute('aria-label', label);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -119,44 +130,79 @@ function iconButton(kind, label, onClick) {
   return button;
 }
 
+function copyRow(item) {
+  const row = make('li', '');
+  const text = make('button', 'text', item.preview);
+  text.addEventListener('click', async () => {
+    if (!(await island.copy(item.id))) return;
+    setOpen(false);
+    flash('Copied');
+    island.blur();
+  });
+  row.append(text);
+  return row;
+}
+
 async function refreshList() {
   const turn = ++searchCount;
   const query = $('search').value;
-  const items = await island.search(query);
+  const [items, all] = await Promise.all([island.search(query), island.search('')]);
   if (turn !== searchCount) return; // a newer search has started
   $('list').replaceChildren(...items.map((item) => {
-    const row = document.createElement('li');
-    const text = document.createElement('button');
-    text.className = 'text';
-    text.textContent = item.preview; // textContent: copied HTML is never run
-    text.addEventListener('click', async () => {
-      if (!(await island.copy(item.id))) return;
-      setOpen(false);
-      flash('Copied');
-      island.blur();
-    });
+    const row = copyRow(item);
     const pin = iconButton('pin', item.pinned ? 'Unpin' : 'Pin', async () => { await island.pin(item.id); refreshList(); });
     pin.classList.toggle('pinned', item.pinned);
-    const remove = iconButton('remove', 'Remove', async () => { await island.remove(item.id); refreshList(); });
-    row.append(text, pin, remove);
+    row.append(pin, iconButton('remove', 'Remove', async () => { await island.remove(item.id); refreshList(); }));
     return row;
   }));
   $('empty').hidden = items.length > 0;
   $('empty').textContent = query.trim() ? 'Nothing matches your search.' : 'Copy some text and it will appear here.';
+  // Ids do not follow time once something is copied again, so use the list's own order.
+  $('recent-list').replaceChildren(...all.slice(0, 4).map(copyRow));
+  $('recent-empty').hidden = all.length > 0;
 }
 
-function renderPause() {
-  $('pause').textContent = paused ? 'Resume' : 'Pause';
-  $('pause').setAttribute('aria-pressed', paused);
-}
+$('list').classList.add('copies');
+$('recent-list').classList.add('copies');
 $('search').addEventListener('input', refreshList);
 $('clear').addEventListener('click', async () => { await island.clear(); refreshList(); });
-$('pause').addEventListener('click', async () => {
-  paused = !paused;
-  await island.pause(paused);
-  renderPause();
-});
 island.onCopied(() => { flash('Copied'); if (open) refreshList(); });
+
+/* ---------- Folders ---------- */
+async function refreshFolders() {
+  const query = $('folder-search').value.trim().toLowerCase();
+  const names = await island.folders();
+  const shown = names.map((name, index) => ({ name, index })).filter((f) => f.name.toLowerCase().includes(query));
+  $('folder-list').replaceChildren(...shown.map(({ name, index }) => {
+    const item = make('li', '');
+    const button = make('button', 'open-folder');
+    const art = make('span', 'folder');
+    art.append(make('i', ''));
+    button.append(art, make('span', 'name', name));
+    button.addEventListener('click', async () => {
+      if (await island.openFolder(index)) setOpen(false);
+      else flash('Not found');
+    });
+    item.append(button, iconButton('remove', `Remove ${name} from the island`, async () => { await island.removeFolder(index); refreshFolders(); }));
+    return item;
+  }));
+  $('folder-empty').hidden = shown.length > 0;
+  $('folder-empty').textContent = query ? 'No folder matches your search.' : 'Add a folder to open it from here.';
+}
+$('folder-search').addEventListener('input', refreshFolders);
+$('add-folder').addEventListener('click', async () => {
+  if (!(await island.addFolder())) return;
+  showTab('folders');
+  setOpen(true);
+  refreshFolders();
+});
+$('folder-list').addEventListener('wheel', (e) => { $('folder-list').scrollLeft += e.deltaY; }, { passive: true });
+
+/* ---------- Settings ---------- */
+$('recording').addEventListener('change', () => island.pause(!$('recording').checked));
+$('keep-clear').addEventListener('change', () => island.setKeepClear($('keep-clear').checked));
+$('centre').addEventListener('click', () => island.centre());
+$('quit').addEventListener('click', () => { saveNote(); island.quit(); });
 
 /* ---------- Note ---------- */
 let noteTimer;
@@ -177,7 +223,10 @@ function renderTimer() {
   const text = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   $('timer-time').textContent = text;
   $('live-time').textContent = text;
-  $('timer-go').textContent = timer.running ? 'Pause' : timer.left < timer.total ? 'Resume' : 'Start';
+  $('focus-time').textContent = text;
+  const action = timer.running ? 'Pause' : timer.left < timer.total ? 'Resume' : 'Start';
+  $('timer-go').textContent = action;
+  $('focus-go').textContent = action;
   for (const ring of document.querySelectorAll('.progress')) {
     ring.style.strokeDashoffset = 100 - (timer.left / timer.total) * 100;
   }
@@ -215,13 +264,15 @@ function tick() {
   chime();
 }
 
-$('timer-go').addEventListener('click', () => {
+function toggleTimer() {
   if (timer.running) timer.left = Math.max(0, timer.endsAt - Date.now());
   else timer.endsAt = Date.now() + timer.left;
   timer.running = !timer.running;
   renderTimer();
   render();
-});
+}
+$('timer-go').addEventListener('click', toggleTimer);
+$('focus-go').addEventListener('click', toggleTimer);
 $('timer-reset').addEventListener('click', () => resetTimer());
 for (const button of document.querySelectorAll('[data-minutes]')) {
   button.addEventListener('click', () => {
@@ -232,10 +283,11 @@ for (const button of document.querySelectorAll('[data-minutes]')) {
 }
 
 /* ---------- Start ---------- */
+showTab('overview');
 island.state().then((state) => {
   $('note-text').value = state.note;
-  paused = state.paused;
-  renderPause();
+  $('recording').checked = !state.paused;
+  $('keep-clear').checked = state.keepClear;
 });
 renderTimer();
 render();

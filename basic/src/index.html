@@ -9,7 +9,6 @@
 <body>
   <main id="island" data-state="idle">
     <header id="bar">
-      <span id="clock"></span>
       <svg id="check" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path d="M6 10.4l2.8 2.8L14 7.6"/></svg>
       <span id="message" role="status"></span>
       <svg id="live-ring" class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="progress" cx="10" cy="10" r="8" pathLength="100"/></svg>
@@ -17,20 +16,52 @@
     </header>
 
     <div id="panel" inert>
-      <nav role="tablist">
-        <button role="tab" data-tab="clipboard" aria-selected="true">Clipboard</button>
-        <button role="tab" data-tab="note" aria-selected="false">Note</button>
-        <button role="tab" data-tab="timer" aria-selected="false">Timer</button>
-      </nav>
+      <div id="top">
+        <nav role="tablist" aria-label="Pages">
+          <button role="tab" data-tab="overview" data-also="note timer" aria-label="Home" title="Home"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.2 10 3.8l6.5 5.4V16a.8.8 0 0 1-.8.8h-3.5v-4.4H7.800v4.400H4.300a.8.8 0 0 1-.8-.8z"/></svg></button>
+          <button role="tab" data-tab="clipboard" aria-label="Clipboard" title="Clipboard"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4.500h-2A1.200 1.200 0 0 0 4.300 5.700v10a1.200 1.200 0 0 0 1.200 1.200h9a1.200 1.200 0 0 0 1.200-1.200v-10a1.200 1.200 0 0 0-1.200-1.200h-2M7.500 3.200h5v2.800h-5zM7.500 10h5M7.500 13h3"/></svg></button>
+          <button role="tab" data-tab="folders" aria-label="Folders" title="Folders"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1.200 1.200 0 0 1 1.200-1.200h3.600l1.700 1.900h6.300A1.200 1.200 0 0 1 17 7.900v6.700a1.200 1.200 0 0 1-1.200 1.200H4.200A1.200 1.200 0 0 1 3 14.600z"/></svg></button>
+        </nav>
+        <span id="clock"></span>
+        <button role="tab" data-tab="settings" aria-label="Settings" title="Settings"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.200h7M14 6.200h3M3 13.800h3M10 13.800h7M12 4.200a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 11.800a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button>
+      </div>
 
-      <section id="clipboard">
-        <input id="search" type="search" placeholder="Search copied text" aria-label="Search copied text" autocomplete="off" spellcheck="false">
+      <div id="chips" role="tablist" aria-label="Home pages">
+        <button role="tab" data-tab="overview">Overview</button>
+        <button role="tab" data-tab="note">Note</button>
+        <button role="tab" data-tab="timer">Timer</button>
+      </div>
+
+      <section id="overview">
+        <div class="card" id="focus">
+          <span class="label">Focus timer</span>
+          <output id="focus-time"></output>
+          <button id="focus-go"></button>
+        </div>
+        <button id="to-folders" aria-label="Open folders"><span class="folder"><i></i></span></button>
+        <div class="card" id="recent">
+          <span class="label">Last copied</span>
+          <ul id="recent-list"></ul>
+          <p id="recent-empty">Copy some text and it will appear here.</p>
+        </div>
+      </section>
+
+      <section id="clipboard" hidden>
+        <div class="row">
+          <input id="search" type="search" placeholder="Search" aria-label="Search copied text" autocomplete="off" spellcheck="false">
+          <button id="clear">Clear unpinned</button>
+        </div>
         <ul id="list"></ul>
         <p id="empty" hidden></p>
-        <footer>
-          <button id="pause" aria-pressed="false">Pause</button>
-          <button id="clear">Clear unpinned</button>
-        </footer>
+      </section>
+
+      <section id="folders" hidden>
+        <div class="row">
+          <input id="folder-search" type="search" placeholder="Search" aria-label="Search folders" autocomplete="off" spellcheck="false">
+          <button id="add-folder">Add folder</button>
+        </div>
+        <ul id="folder-list"></ul>
+        <p id="folder-empty" hidden></p>
       </section>
 
       <section id="note" hidden>
@@ -38,7 +69,7 @@
       </section>
 
       <section id="timer" hidden>
-        <output id="timer-time">25:00</output>
+        <output id="timer-time"></output>
         <div id="presets">
           <button data-minutes="5">5 min</button>
           <button data-minutes="15">15 min</button>
@@ -47,7 +78,16 @@
         </div>
         <div class="actions">
           <button id="timer-reset">Reset</button>
-          <button id="timer-go">Start</button>
+          <button id="timer-go"></button>
+        </div>
+      </section>
+
+      <section id="settings" hidden>
+        <label class="setting">Save what I copy<input type="checkbox" role="switch" id="recording"></label>
+        <label class="setting">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
+        <div class="row">
+          <button id="centre">Move to centre</button>
+          <button id="quit">Quit</button>
         </div>
       </section>
     </div>

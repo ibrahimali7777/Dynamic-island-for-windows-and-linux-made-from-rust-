@@ -28,16 +28,23 @@ function WaitFor([scriptblock]$ready, $seconds, $what) {
   while (-not (& $ready)) { if ($t.Elapsed.TotalSeconds -gt $seconds) { throw "Timed out: $what" } }
 }
 function Open($app) {
-  if ([S]::Dark($mid, 20)) { throw 'The screen is already dark where the island goes' }
+  [S]::SetCursorPos($mid, 20) | Out-Null
+  if ([S]::Dark($mid - 50, 20)) { throw 'The screen is already dark where the island goes' }
   $t = [Diagnostics.Stopwatch]::StartNew()
   $app.Process = Start-Process (Join-Path $app.Folder $app.Exe) -PassThru
-  WaitFor { [S]::Dark($mid, 20) } 40 "$($app.Name) to appear"
-  $t.Elapsed.TotalMilliseconds
+  WaitFor { [S]::Dark($mid - 50, 20) } 40 "$($app.Name) to appear"
+  $shown = $t.Elapsed.TotalMilliseconds
+  # The mouse is already waiting there, so the panel opens as soon as the app can react.
+  WaitFor { [S]::Dark($mid, 322) } 40 "$($app.Name) to react"
+  $ready = $t.Elapsed.TotalMilliseconds
+  [S]::SetCursorPos(5, 700) | Out-Null
+  WaitFor { -not [S]::Dark($mid, 322) } 10 'the panel to close'
+  $shown, $ready
 }
 function Close-App($app) {
   [S]::PostMessage([S]::FindWindow([NullString]::Value, 'Dynamic Island'), 0x10, 0, 0) | Out-Null
   if (-not $app.Process.WaitForExit(10000)) { throw "$($app.Name) did not quit" }
-  WaitFor { -not [S]::Dark($mid, 20) } 10 'the island to disappear'
+  WaitFor { -not [S]::Dark($mid - 50, 20) } 10 'the island to disappear'
   Start-Sleep 2
 }
 function Family($id) {
@@ -52,7 +59,7 @@ function Family($id) {
 
 foreach ($a in $apps) {
   Start-Process (Resolve-Path $a.Setup) -ArgumentList '/S' -Wait
-  $a.Open = @(); $a.Copy = @(); $a.Memory = @(); $a.Cpu = @(); $a.Failed = 0
+  $a.Open = @(); $a.Ready = @(); $a.Copy = @(); $a.Memory = @(); $a.Cpu = @(); $a.Failed = 0
   $a.SetupMB = (Get-Item $a.Setup).Length / 1MB
   $a.InstalledMB = (Get-ChildItem $a.Folder -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 }
@@ -61,8 +68,8 @@ foreach ($i in 1..16) { try { [Windows.Forms.Clipboard]::SetText("alone $i") } c
 # Take turns, so a slow moment on the machine does not hurt only one of them.
 foreach ($round in 0..8) {
   foreach ($a in $apps) {
-    $ms = Open $a
-    if ($round -eq 0) { $a.First = $ms } else { $a.Open += $ms }
+    $shown, $ready = Open $a
+    if ($round -eq 0) { $a.First = $shown; $a.FirstReady = $ready } else { $a.Open += $shown; $a.Ready += $ready }
     Start-Sleep 1
     Close-App $a
   }
@@ -93,8 +100,10 @@ $logic = @{ Basic = (node bench/history.js | ConvertFrom-Json); Rust = (& ./got/
 
 $rows = foreach ($a in $apps) {
   $a.Result = [ordered]@{
-    'Opens, first time (ms)' = $a.First
-    'Opens, usual (ms)' = Median $a.Open
+    'First time: visible (ms)' = $a.First
+    'First time: ready to use (ms)' = $a.FirstReady
+    'Usually: visible (ms)' = Median $a.Open
+    'Usually: ready to use (ms)' = Median $a.Ready
     'Copy until "Copied" shows (ms)' = Median $a.Copy
     'Search 100 long items (microseconds)' = $logic[$a.Name].searchMicros
     'Add an item (microseconds)' = $logic[$a.Name].addMicros

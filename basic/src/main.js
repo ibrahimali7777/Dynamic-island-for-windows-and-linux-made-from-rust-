@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { History } = require('./history');
@@ -8,8 +9,8 @@ const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
 
-const WIDTH = 480;
-const HEIGHT = 480;
+const WIDTH = 680;
+const HEIGHT = 400;
 const STRIP = 44; // height kept clear for the island
 const SHORTCUT = 'Control+Shift+Space';
 const POLL_MS = 100;
@@ -149,14 +150,6 @@ function createTray() {
   tray.setToolTip('Dynamic Island');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide', click: () => setHidden(!hiddenByUser) },
-    {
-      label: 'Keep windows below the island',
-      type: 'checkbox',
-      checked: saved.keepClear,
-      visible: strip.supported,
-      click: (item) => { saved.keepClear = item.checked; layout(); save(); },
-    },
-    { label: 'Move back to centre', click: () => { saved.position = 0.5; place(); save(); } },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
@@ -181,7 +174,7 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear }));
   handle('search', (query) => history.search(String(query)));
   handle('copy', async (id) => {
     const item = history.get(id);
@@ -195,6 +188,24 @@ function handleMessages() {
   handle('remove', (id) => { history.remove(id); save(); });
   handle('clear', () => history.clearUnpinned());
   handle('pause', (on) => { paused = Boolean(on); });
+  handle('keep-clear', (on) => { saved.keepClear = Boolean(on); layout(); save(); });
+  handle('centre', () => { saved.position = 0.5; place(); save(); });
+  handle('folders', () => saved.folders.map((f) => path.basename(f) || f));
+  handle('add-folder', async () => {
+    const { filePaths } = await dialog.showOpenDialog({ title: 'Add a folder', properties: ['openDirectory'] });
+    if (!filePaths[0] || !alive()) return false;
+    saved.folders = [filePaths[0], ...saved.folders.filter((f) => f !== filePaths[0])];
+    save();
+    return true;
+  });
+  handle('open-folder', async (index) => {
+    const folder = saved.folders[index];
+    // Only ever opens folders, never a program.
+    if (!folder || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return false;
+    return (await shell.openPath(folder)) === '';
+  });
+  handle('remove-folder', (index) => { saved.folders = saved.folders.filter((_f, i) => i !== index); save(); });
+  listen('quit', () => app.quit());
   listen('note', (text) => { saved.note = String(text).slice(0, 200_000); save(); });
   listen('interactive', (on) => setInteractive(Boolean(on)));
   listen('focus', () => win.focus());
@@ -217,6 +228,7 @@ function handleMessages() {
 app.whenReady().then(() => {
   lockDown();
   saved = store.load();
+  saved.folders ??= [...new Set(['desktop', 'documents', 'downloads'].map((name) => app.getPath(name)))];
   history = new History(saved.pinned);
   handleMessages();
 
@@ -264,7 +276,11 @@ app.whenReady().then(() => {
   screen.on('display-removed', layout);
   app.on('second-instance', () => setHidden(false));
   win.on('close', () => strip.release());
-  win.on('closed', () => timers.forEach(clearInterval));
+  win.on('closed', () => {
+    timers.forEach(clearInterval);
+    // Normally gone long before this; it makes sure nothing can keep the app alive.
+    setTimeout(() => app.exit(0), 1500).unref();
+  });
 });
 
 app.on('window-all-closed', () => app.quit());
