@@ -37,7 +37,7 @@ let stripTop = 0;
 let hiddenByUser = false;
 let hiddenByFullscreen = false;
 let drag = null;
-let interactive = false;
+let cursorInside = false;
 
 function save() {
   saved.pinned = history.pinnedTexts();
@@ -84,9 +84,7 @@ function setHidden(hidden) {
 }
 
 function setInteractive(on) {
-  interactive = on;
-  // When off, clicks pass through to the window below; movement still arrives.
-  win.setIgnoreMouseEvents(!on, { forward: true });
+  win.setIgnoreMouseEvents(!on); // when off, clicks reach the window below
 }
 
 async function checkClipboard() {
@@ -107,13 +105,16 @@ async function checkClipboard() {
   }
 }
 
-// The page can miss the mouse leaving the window, so double-check from here.
+// Tells the page where the mouse is, so it can open and close the island.
+// Clicks pass through the window, so normal mouse events do not reach it.
 function checkCursor() {
-  if (!interactive || drag) return;
+  if (drag || !win.isVisible()) return;
   const p = screen.getCursorScreenPoint();
   const b = win.getBounds();
   const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
-  if (!inside) win.webContents.send('cursor-left');
+  if (inside) win.webContents.send('cursor', p.x - b.x, p.y - b.y);
+  else if (cursorInside) win.webContents.send('cursor');
+  cursorInside = inside;
 }
 
 function toggle() {
@@ -237,7 +238,7 @@ app.whenReady().then(() => {
   win.once('ready-to-show', updateVisibility);
   win.webContents.once('did-finish-load', () => {
     setInterval(checkClipboard, POLL_MS);
-    setInterval(checkCursor, 200);
+    setInterval(checkCursor, 50);
   });
 
   createTray();

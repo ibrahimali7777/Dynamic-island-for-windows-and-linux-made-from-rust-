@@ -16,6 +16,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   public static int Top() { var r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); return r.T; }
 }
 '@
@@ -29,6 +30,11 @@ function Shot($name) {
   $i = New-Object Drawing.Bitmap $b.Width, $b.Height
   [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
   $i.Save((Join-Path $Out "$name.png"))
+}
+function Light($x, $y) {
+  $i = New-Object Drawing.Bitmap 1, 1
+  [Drawing.Graphics]::FromImage($i).CopyFromScreen($x, $y, 0, 0, $i.Size)
+  $i.GetPixel(0, 0).GetBrightness()
 }
 
 $before = [W]::Top()
@@ -62,15 +68,21 @@ $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 [W]::SetCursorPos($mid, $before + 22) | Out-Null
 Start-Sleep -Milliseconds 1500
 Shot 'windows-3-open'
-[W]::SetCursorPos(5, 700) | Out-Null
+Check 'pointing at it opens it' ((Light $mid 200) -lt 0.2) "brightness $(Light $mid 200)"
+[W]::SetCursorPos($mid + 117, 74) | Out-Null; Start-Sleep -Milliseconds 300
+[W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
+Shot 'windows-4-timer'
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Sleep 2
+Check 'moving away closes it' ((Light $mid 200) -gt 0.5) "brightness $(Light $mid 200)"
 
 $full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
 Start-Sleep 5
 [W]::SetForegroundWindow([W]::FindWindow([NullString]::Value, 'FullTest')) | Out-Null
 Start-Sleep 1
 Check 'hides for full-screen apps' (-not [W]::IsWindowVisible($island)) 'full-screen window open'
-Shot 'windows-4-fullscreen'
+Shot 'windows-5-fullscreen'
 Stop-Process -Id $full.Id
 Start-Sleep 2
 Check 'comes back afterwards' ([W]::IsWindowVisible($island)) 'full-screen window closed'

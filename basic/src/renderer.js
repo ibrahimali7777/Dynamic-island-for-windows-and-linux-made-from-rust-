@@ -7,6 +7,7 @@ let message = '';
 let messageTimer;
 let hoverTimer;
 let dragging = false;
+let hovering = false;
 
 function render() {
   const live = timer.running;
@@ -38,20 +39,26 @@ const isTyping = () => document.hasFocus() && document.activeElement?.matches('i
 
 function leave() {
   clearTimeout(hoverTimer);
-  if (dragging) return;
   island.setInteractive(false);
   if (!isTyping()) hoverTimer = setTimeout(() => setOpen(false), 280);
 }
 
-el.addEventListener('mouseenter', () => {
+function enter() {
   island.setInteractive(true);
   clearTimeout(hoverTimer);
   // A short delay stops it opening when the mouse only passes by.
-  if (!open) hoverTimer = setTimeout(() => setOpen(true), 90);
+  if (!open) hoverTimer = setTimeout(() => setOpen(true), 60);
+}
+
+island.onCursor((x, y) => {
+  if (dragging) return;
+  const over = x !== undefined && Boolean(document.elementFromPoint(x, y)?.closest('#island'));
+  if (over === hovering) return;
+  hovering = over;
+  if (over) enter();
+  else leave();
 });
-el.addEventListener('mouseleave', leave);
-island.onCursorLeft(leave);
-window.addEventListener('blur', () => { if (!el.matches(':hover')) setOpen(false); });
+window.addEventListener('blur', () => { if (!hovering) setOpen(false); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { setOpen(false); island.blur(); }
 });
@@ -76,7 +83,6 @@ $('bar').addEventListener('lostpointercapture', () => {
   if (!dragging) return;
   dragging = false;
   island.dragEnd();
-  if (!el.matches(':hover')) leave();
 });
 
 /* ---------- Tabs ---------- */

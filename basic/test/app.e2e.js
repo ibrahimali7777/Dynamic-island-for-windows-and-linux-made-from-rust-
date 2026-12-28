@@ -34,14 +34,19 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(shots, `${name}.png`) });
   };
-  // Real cursor position does not follow Playwright, so silence that check.
+  // The app reads the real cursor, so make it follow Playwright's mouse.
   await app.evaluate(({ screen, BrowserWindow }) => {
     screen.getCursorScreenPoint = () => {
       const b = BrowserWindow.getAllWindows()[0].getBounds();
-      return { x: b.x + 240 + (global.cursorShift || 0), y: b.y + 20 };
+      return { x: b.x + (global.cursor || [0, 470])[0] + (global.cursorShift || 0), y: b.y + (global.cursor || [0, 470])[1] };
     };
   });
 
+  const follow = (p) => {
+    const move = p.mouse.move.bind(p.mouse);
+    p.mouse.move = async (x, y) => { await app.evaluate((_e, c) => { global.cursor = c; }, [x, y]); await move(x, y); };
+  };
+  follow(page);
   at('copying');
   await state('idle'); await shot('1-idle');
   for (const t of ['Meeting is at 5 pm tomorrow', 'https://example.com/report', '<img src=x onerror=alert(1)>', 'my-email@example.com']) {
@@ -92,11 +97,13 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
     await app.evaluate((_e, n) => { global.cursorShift = n; }, by);
     await page.mouse.move(245, 25); await page.waitForTimeout(150);
     await page.mouse.up();
+    await app.evaluate(() => { global.cursorShift = 0; });
   };
   const before = await left();
   const screenWidth = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds.width);
   assert.equal(before, (screenWidth - 480) / 2, 'starts in the centre');
   await drag(5000);
+  await page.mouse.move(240, 470); await state('live');
   assert.equal(await left(), screenWidth - 480);
 
   at('timer end');
@@ -119,7 +126,13 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
 
   at('second launch');
   app = await launch(); page = await app.firstWindow();
-  await page.mouse.move(240, 25); await state('open');
+  await app.evaluate(({ screen, BrowserWindow }) => {
+    screen.getCursorScreenPoint = () => {
+      const b = BrowserWindow.getAllWindows()[0].getBounds();
+      return { x: b.x + 240, y: b.y + 25 };
+    };
+  });
+  await state('open');
   await page.waitForSelector('#list li');
   const kept = await page.locator('#list .text').allTextContents();
   assert.equal(kept[0], 'my-email@example.com');

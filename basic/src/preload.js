@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const on = (channel) => (fn) => ipcRenderer.on(channel, () => fn());
+const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...args));
 
 contextBridge.exposeInMainWorld('island', {
   state: () => ipcRenderer.invoke('state'),
@@ -19,5 +19,5 @@ contextBridge.exposeInMainWorld('island', {
   dragEnd: () => ipcRenderer.send('drag-end'),
   onCopied: on('copied'),
   onToggle: on('toggle'),
-  onCursorLeft: on('cursor-left'),
+  onCursor: on('cursor'),
 });
