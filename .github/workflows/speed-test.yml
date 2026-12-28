@@ -1,0 +1,29 @@
+name: Speed test
+# Compares the newest finished installers of both versions on one Windows machine.
+on:
+  push:
+    paths: ['bench/**', '.github/workflows/speed-test.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run: { shell: pwsh }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the installers
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=setup-rust&per_page=1" --jq '.artifacts[0].workflow_run.id'
+          Write-Host "Installers from build $run"
+          foreach ($n in 'setup', 'setup-rust', 'bench-tool') {
+            gh run download $run -n $n -D "got/$n"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - run: ./bench/compare.ps1

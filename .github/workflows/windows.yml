@@ -1,7 +1,7 @@
 name: Windows build
 on:
   push:
-    paths: ['basic/**', 'rust/**', 'bench/**', '.github/workflows/windows.yml']
+    paths: ['basic/**', 'rust/**', '.github/workflows/windows.yml']
 permissions:
   contents: read
 jobs:
@@ -95,18 +95,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: shots-rust, path: rust/shots }
-  compare:
-    needs: [build, rust]
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/download-artifact@v4
-        with: { path: got }
-      - shell: pwsh
-        run: ./bench/compare.ps1
   clamav:
     needs: [build, rust]
     runs-on: ubuntu-latest

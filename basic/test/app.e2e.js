@@ -55,7 +55,10 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await shot('2-copied'); await state('idle');
 
   await page.mouse.move(240, 25); await state('open');
-  assert.equal(await page.locator('#list li').count(), 4);
+  // Text copied before the app started may be listed too, so look at the newest four.
+  await page.waitForSelector('#list li:nth-child(4)');
+  assert.deepEqual((await page.locator('#list .text').allTextContents()).slice(0, 4),
+    ['my-email@example.com', '<img src=x onerror=alert(1)>', 'https://example.com/report', 'Meeting is at 5 pm tomorrow']);
   await page.locator('#list li').nth(0).hover();
   await page.locator('#list li').nth(0).getByTitle('Pin').click();
   await page.waitForSelector('#list .pinned'); await shot('3-clipboard');

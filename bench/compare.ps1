@@ -75,11 +75,12 @@ foreach ($round in 1..2) {
     Start-Sleep 15
     $a.Cpu += ((& $cpu) - $before) / 15000 * 100
     $a.Memory += (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+    # This spot is black only while the island is stretched for "Copied"; its text ends before it.
     foreach ($i in 1..8) {
       Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
       $t = [Diagnostics.Stopwatch]::StartNew()
       [Windows.Forms.Clipboard]::SetText("copy $round $i $($a.Name)")
-      WaitFor { [S]::Dark($mid + 80, 20) } 5 'Copied to show'
+      WaitFor { [S]::Dark($mid + 91, 22) } 5 "Copied to show in $($a.Name), try $i"
       $a.Copy += $t.Elapsed.TotalMilliseconds
     }
     Start-Sleep 3
