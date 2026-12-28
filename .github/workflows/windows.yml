@@ -21,23 +21,23 @@ jobs:
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
       - name: Checksum
         run: |
-          $h = (Get-FileHash dist/Dynamic-Island-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  Dynamic-Island-Setup.exe" | Tee-Object dist/SHA256.txt
+          $h = (Get-FileHash dist/Dynamic-Island-Windows-Basic-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  Dynamic-Island-Windows-Basic-Setup.exe" | Tee-Object dist/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: setup
+          name: windows-basic
           path: |
-            basic/dist/Dynamic-Island-Setup.exe
+            basic/dist/Dynamic-Island-Windows-Basic-Setup.exe
             basic/dist/SHA256.txt
       - name: Installed app test
         if: ${{ !cancelled() }}
-        run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Setup.exe -Out shots -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe'
+        run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Windows-Basic-Setup.exe -Out shots -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe'
       - name: Quit test
         if: ${{ !cancelled() }}
-        run: ./test/quit.ps1 -Setup dist/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe' -Times 12
+        run: ./test/quit.ps1 -Setup dist/Dynamic-Island-Windows-Basic-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe' -Times 12
       - name: Virus scan
         if: ${{ !cancelled() }}
-        run: ./test/scan.ps1 -File dist/Dynamic-Island-Setup.exe
+        run: ./test/scan.ps1 -File dist/Dynamic-Island-Windows-Basic-Setup.exe
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: shots, path: basic/shots }
@@ -77,27 +77,27 @@ jobs:
       - name: Collect the installer
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/bundle/nsis/*-setup.exe dist/Dynamic-Island-Rust-Setup.exe
-          $h = (Get-FileHash dist/Dynamic-Island-Rust-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  Dynamic-Island-Rust-Setup.exe" | Tee-Object dist/SHA256.txt
+          Copy-Item target/release/bundle/nsis/*-setup.exe dist/Dynamic-Island-Windows-Rust-Setup.exe
+          $h = (Get-FileHash dist/Dynamic-Island-Windows-Rust-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  Dynamic-Island-Windows-Rust-Setup.exe" | Tee-Object dist/SHA256.txt
           cargo build --locked --release --example bench
           Copy-Item target/release/examples/bench.exe dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: setup-rust
+          name: windows-rust
           path: |
-            rust/dist/Dynamic-Island-Rust-Setup.exe
+            rust/dist/Dynamic-Island-Windows-Rust-Setup.exe
             rust/dist/SHA256.txt
       - uses: actions/upload-artifact@v4
         with: { name: bench-tool, path: rust/dist/bench.exe }
       - name: Installed app test
-        run: ../basic/test/windows.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Out shots -Exe 'Dynamic Island Rust\dynamic-island-rust.exe'
+        run: ../basic/test/windows.ps1 -Setup dist/Dynamic-Island-Windows-Rust-Setup.exe -Out shots -Exe 'Dynamic Island Rust\dynamic-island-rust.exe'
       - name: Quit test
         if: ${{ !cancelled() }}
-        run: ../basic/test/quit.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe' -Times 12
+        run: ../basic/test/quit.ps1 -Setup dist/Dynamic-Island-Windows-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe' -Times 12
       - name: Virus scan
         if: ${{ !cancelled() }}
-        run: ../basic/test/scan.ps1 -File dist/Dynamic-Island-Rust-Setup.exe
+        run: ../basic/test/scan.ps1 -File dist/Dynamic-Island-Windows-Rust-Setup.exe
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: shots-rust, path: rust/shots }
@@ -110,8 +110,8 @@ jobs:
       matrix:
         part: [1, 2, 3]
         app:
-          - { name: setup, file: Dynamic-Island-Setup.exe, exe: 'Programs\dynamic-island-basic\Dynamic Island.exe' }
-          - { name: setup-rust, file: Dynamic-Island-Rust-Setup.exe, exe: 'Dynamic Island Rust\dynamic-island-rust.exe' }
+          - { name: windows-basic, file: Dynamic-Island-Windows-Basic-Setup.exe, exe: 'Programs\dynamic-island-basic\Dynamic Island.exe' }
+          - { name: windows-rust, file: Dynamic-Island-Windows-Rust-Setup.exe, exe: 'Dynamic Island Rust\dynamic-island-rust.exe' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -126,8 +126,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: setup, file: Dynamic-Island-Setup.exe, app: 'app/Dynamic Island.exe' }
-          - { name: setup-rust, file: Dynamic-Island-Rust-Setup.exe, app: dynamic-island-rust.exe }
+          - { name: windows-basic, file: Dynamic-Island-Windows-Basic-Setup.exe, app: 'app/Dynamic Island.exe' }
+          - { name: windows-rust, file: Dynamic-Island-Windows-Rust-Setup.exe, app: dynamic-island-rust.exe }
     steps:
       - uses: actions/download-artifact@v4
         with: { name: '${{ matrix.name }}' }

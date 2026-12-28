@@ -15,8 +15,8 @@ public static class S {
 }
 '@
 $apps = @(
-  @{ Name = 'Basic'; Setup = 'got/setup/Dynamic-Island-Setup.exe'; Folder = "$env:LOCALAPPDATA\Programs\dynamic-island-basic"; Exe = 'Dynamic Island.exe' },
-  @{ Name = 'Rust'; Setup = 'got/setup-rust/Dynamic-Island-Rust-Setup.exe'; Folder = "$env:LOCALAPPDATA\Dynamic Island Rust"; Exe = 'dynamic-island-rust.exe' }
+  @{ Name = 'Basic'; Setup = 'got/windows-basic/Dynamic-Island-Windows-Basic-Setup.exe'; Folder = "$env:LOCALAPPDATA\Programs\dynamic-island-basic"; Exe = 'Dynamic Island.exe' },
+  @{ Name = 'Rust'; Setup = 'got/windows-rust/Dynamic-Island-Windows-Rust-Setup.exe'; Folder = "$env:LOCALAPPDATA\Dynamic Island Rust"; Exe = 'dynamic-island-rust.exe' }
 )
 $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 [S]::SetCursorPos(5, 700) | Out-Null

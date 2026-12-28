@@ -35,7 +35,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "Dynamic-Island-Setup.${ext}"
+      "artifactName": "Dynamic-Island-Windows-Basic-Setup.${ext}"
     },
     "electronFuses": {
       "runAsNode": false,

@@ -16,7 +16,5 @@ fn main() {
     assert_ne!(html, allowed, "the page's security policy has changed");
     fs::write(to.join("index.html"), allowed).unwrap();
 
-    if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
-        tauri_build::build();
-    }
+    tauri_build::build();
 }

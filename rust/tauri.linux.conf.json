@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Dynamic Island",
+  "mainBinaryName": "dynamic-island",
+  "identifier": "io.github.ibrahimali7777.dynamicisland",
+  "bundle": {
+    "targets": ["rpm"],
+    "icon": ["icons/icon.png"],
+    "category": "Utility",
+    "shortDescription": "Clipboard history, folders, notes and a focus timer",
+    "longDescription": "A Dynamic Island for the Linux desktop: clipboard history, folders, notes and a focus timer at the top of the screen.",
+    "license": "MIT",
+    "publisher": "ibrahimali7777",
+    "homepage": "https://github.com/ibrahimali7777/rust-project-",
+    "linux": { "rpm": { "depends": ["webkit2gtk4.1", "gtk3"] } }
+  }
+}

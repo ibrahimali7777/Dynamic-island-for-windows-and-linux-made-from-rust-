@@ -2,15 +2,14 @@
 
 #[cfg(windows)]
 mod app;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod win;
 
-#[cfg(windows)]
 fn main() {
+    #[cfg(windows)]
     app::run();
-}
-
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("This app is for Windows.");
+    #[cfg(target_os = "linux")]
+    linux::run();
 }

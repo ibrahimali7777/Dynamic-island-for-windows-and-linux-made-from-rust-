@@ -1,0 +1,72 @@
+name: Fedora build
+on:
+  push:
+    paths: ['basic/src/**', 'rust/**', '.github/workflows/fedora.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: fedora:43
+    timeout-minutes: 25
+    steps:
+      - run: dnf install -y -q git cargo rust gcc nodejs-npm webkit2gtk4.1-devel gtk3-devel librsvg2-devel openssl-devel rpm-build
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --lib
+        working-directory: rust
+      - run: npx --yes @tauri-apps/cli@2 build --bundles rpm -- --locked
+        working-directory: rust
+      - name: Collect the package
+        run: |
+          mkdir dist
+          cp rust/target/release/bundle/rpm/*.rpm dist/Dynamic-Island-Fedora-Rust.rpm
+          cd dist && sha256sum *.rpm | tee SHA256.txt
+          rpm -qip *.rpm; rpm -qlp *.rpm; rpm -qRp *.rpm
+      - uses: actions/upload-artifact@v4
+        with: { name: fedora-rust, path: dist }
+  desktop:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { fedora: [43, latest] }
+    container: 'fedora:${{ matrix.fedora }}'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: fedora-rust, path: got }
+      - name: Install it the way a person would
+        run: |
+          cat /etc/fedora-release
+          dnf install -y -q ./got/Dynamic-Island-Fedora-Rust.rpm
+      - run: dnf install -y -q gnome-shell mutter xorg-x11-server-Xwayland python3-gobject gtk3 dbus-daemon dbus-x11 mesa-dri-drivers
+      - name: Use it on a GNOME desktop
+        run: timeout 240 dbus-run-session -- python3 rust/test/desktop.py /usr/bin/dynamic-island shots
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'shots-fedora-${{ matrix.fedora }}', path: shots }
+      - name: Logs
+        if: failure()
+        run: tail -n 40 shots/*.log
+  clamav:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: fedora-rust }
+      - name: Scan the package and everything inside it
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clamav rpm2cpio cpio
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet
+          printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > check.txt
+          code=0; clamscan check.txt || code=$?
+          rm check.txt
+          [ "$code" = 1 ] || { echo "The scanner missed the test file"; exit 1; }
+          mkdir inside && (cd inside && rpm2cpio ../Dynamic-Island-Fedora-Rust.rpm | cpio -idm --quiet)
+          test -f inside/usr/bin/dynamic-island
+          clamscan -r Dynamic-Island-Fedora-Rust.rpm inside
+          echo "PASS  ClamAV caught the test file and found nothing in the app"
