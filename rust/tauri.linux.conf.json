@@ -11,7 +11,7 @@
     "longDescription": "A Dynamic Island for the Linux desktop: clipboard history, folders, notes and a focus timer at the top of the screen.",
     "license": "MIT",
     "publisher": "ibrahimali7777",
-    "homepage": "https://github.com/ibrahimali7777/rust-project-",
+    "homepage": "https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-",
     "linux": { "rpm": { "depends": ["webkit2gtk4.1", "gtk3"] } }
   }
 }

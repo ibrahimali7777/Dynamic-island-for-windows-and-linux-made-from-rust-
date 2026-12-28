@@ -6,7 +6,7 @@
 
 **Your copied text, folders, notes and a focus timer, one glance away at the top of your screen.**
 
-[**Download**](https://github.com/ibrahimali7777/rust-project-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Fedora](#fedora-linux) · [Build it yourself](#build-it-yourself)
+[**Download**](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Fedora](#fedora-linux) · [Build it yourself](#build-it-yourself)
 
 </div>
 
@@ -27,7 +27,7 @@
 
 ## Which file do I need?
 
-All of them are on the [latest release](https://github.com/ibrahimali7777/rust-project-/releases/latest) page.
+All of them are on the [latest release](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) page.
 
 | Your computer | Download this | Size |
 |---|---|---|
@@ -91,7 +91,7 @@ The test is in [`bench/`](bench).
 ## Build it yourself
 
 ```
-git clone https://github.com/ibrahimali7777/rust-project-
+git clone https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-
 ```
 
 | Version | You need | Commands |
