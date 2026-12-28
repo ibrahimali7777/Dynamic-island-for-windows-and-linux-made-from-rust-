@@ -126,9 +126,13 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   const before = await left();
   const screenWidth = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds.width);
   assert.equal(before, (screenWidth - 680) / 2, 'starts in the centre');
-  await drag(5000);
-  await page.mouse.move(340, 390); await state('live');
-  assert.equal(await left(), screenWidth - 680);
+  // On Windows the computer's real mouse interrupts a simulated drag, so drag.ps1
+  // tests it there with real mouse input instead.
+  if (process.platform !== 'win32') {
+    await drag(5000);
+    await page.mouse.move(340, 390); await state('live');
+    assert.equal(await left(), screenWidth - 680);
+  }
 
   at('timer end');
   // Finish the timer early by moving the page's clock forward.

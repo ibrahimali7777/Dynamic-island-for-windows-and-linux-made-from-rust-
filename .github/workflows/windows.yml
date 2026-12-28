@@ -35,6 +35,9 @@ jobs:
       - name: Quit test
         if: ${{ !cancelled() }}
         run: ./test/quit.ps1 -Setup dist/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe' -Times 12
+      - name: Drag test
+        if: ${{ !cancelled() }}
+        run: ./test/drag.ps1 -Setup dist/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe'
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ./test/scan.ps1 -File dist/Dynamic-Island-Setup.exe
@@ -95,6 +98,9 @@ jobs:
       - name: Quit test
         if: ${{ !cancelled() }}
         run: ../basic/test/quit.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe' -Times 12
+      - name: Drag test
+        if: ${{ !cancelled() }}
+        run: ../basic/test/drag.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe'
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ../basic/test/scan.ps1 -File dist/Dynamic-Island-Rust-Setup.exe
