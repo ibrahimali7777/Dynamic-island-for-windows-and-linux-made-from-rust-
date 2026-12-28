@@ -2,3 +2,5 @@ node_modules/
 target/
 dist/
 shots/
+rust/ui/
+rust/gen/

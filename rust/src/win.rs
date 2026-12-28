@@ -1,0 +1,284 @@
+//! The few Windows functions the island needs, wrapped so the rest stays safe code.
+
+use std::sync::mpsc::Sender;
+use windows::core::{w, Result, HSTRING, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+use windows::Win32::System::DataExchange::*;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Things Windows tells us about.
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    Clipboard,
+    Hotkey,
+    Layout,
+    Fullscreen(bool),
+    ShellRestarted,
+    Show,
+}
+
+const STRIP_MESSAGE: u32 = WM_APP + 0x51;
+const SUBCLASS_ID: usize = 1;
+
+struct Hook {
+    events: Sender<Event>,
+    taskbar_created: u32,
+    show: u32,
+}
+
+/// Runs inside Windows' own message handling, so it only passes the news on.
+/// Calling Explorer back from here could freeze both programs.
+unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, data: usize) -> LRESULT {
+    // SAFETY: `watch` leaks this Hook, so it lives as long as the program.
+    let hook = unsafe { &*(data as *const Hook) };
+    let event = match msg {
+        WM_CLIPBOARDUPDATE => Some(Event::Clipboard),
+        WM_HOTKEY => Some(Event::Hotkey),
+        WM_DISPLAYCHANGE | WM_DPICHANGED => Some(Event::Layout),
+        STRIP_MESSAGE if w.0 as u32 == ABN_POSCHANGED => Some(Event::Layout),
+        STRIP_MESSAGE if w.0 as u32 == ABN_FULLSCREENAPP => Some(Event::Fullscreen(l.0 != 0)),
+        m if m == hook.taskbar_created => Some(Event::ShellRestarted),
+        m if m == hook.show => Some(Event::Show),
+        _ => None,
+    };
+    if let Some(event) = event {
+        let _ = hook.events.send(event);
+    }
+    unsafe { DefSubclassProc(hwnd, msg, w, l) }
+}
+
+fn show_message() -> u32 {
+    unsafe { RegisterWindowMessageW(w!("DynamicIslandRustShow")) }
+}
+
+/// Returns false, and asks the running copy to appear, if one is already open.
+pub fn first_copy() -> bool {
+    unsafe {
+        // The handle stays open on purpose: Windows closes it when the app ends.
+        let mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
+        if mutex.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = PostMessageW(Some(HWND_BROADCAST), show_message(), WPARAM(0), LPARAM(0));
+            return false;
+        }
+    }
+    true
+}
+
+pub fn watch(hwnd: HWND, events: Sender<Event>) -> Result<()> {
+    unsafe {
+        let hook = Hook { events, taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")), show: show_message() };
+        let data = Box::into_raw(Box::new(hook)) as usize;
+        SetWindowSubclass(hwnd, Some(on_message), SUBCLASS_ID, data).ok()?;
+        AddClipboardFormatListener(hwnd)?;
+        if RegisterHotKey(Some(hwnd), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE.0.into()).is_err() {
+            eprintln!("Ctrl+Shift+Space is already used by another app.");
+        }
+    }
+    Ok(())
+}
+
+// ---------- Clipboard ----------
+
+struct OpenedClipboard;
+
+impl OpenedClipboard {
+    /// Another app can hold the clipboard for a moment, so try a few times.
+    fn new(owner: Option<HWND>) -> Result<Self> {
+        for _ in 0..9 {
+            if unsafe { OpenClipboard(owner) }.is_ok() {
+                return Ok(Self);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        unsafe { OpenClipboard(owner) }.map(|_| Self)
+    }
+}
+
+impl Drop for OpenedClipboard {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseClipboard() };
+    }
+}
+
+/// The copied text, or None if there is none or a password manager marked it private.
+pub fn read_clipboard(max_units: usize) -> Result<Option<String>> {
+    unsafe {
+        for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("Clipboard Viewer Ignore")] {
+            if IsClipboardFormatAvailable(RegisterClipboardFormatW(name)).is_ok() {
+                return Ok(None);
+            }
+        }
+        if IsClipboardFormatAvailable(CF_UNICODETEXT.0.into()).is_err() {
+            return Ok(None);
+        }
+        let _open = OpenedClipboard::new(None)?;
+        let memory = HGLOBAL(GetClipboardData(CF_UNICODETEXT.0.into())?.0);
+        let units = GlobalSize(memory) / 2;
+        let start = GlobalLock(memory) as *const u16;
+        if start.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: Windows keeps this block valid until GlobalUnlock; `units` is its size.
+        let all = std::slice::from_raw_parts(start, units);
+        let end = all.iter().position(|&u| u == 0).unwrap_or(units);
+        let text = (end <= max_units).then(|| String::from_utf16_lossy(&all[..end]));
+        let _ = GlobalUnlock(memory);
+        Ok(text)
+    }
+}
+
+pub fn write_clipboard(owner: HWND, text: &str) -> Result<()> {
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    unsafe {
+        let _open = OpenedClipboard::new(Some(owner))?;
+        let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2)?;
+        let start = GlobalLock(memory) as *mut u16;
+        if start.is_null() {
+            let _ = GlobalFree(Some(memory));
+            return Err(windows::core::Error::from_thread());
+        }
+        std::ptr::copy_nonoverlapping(units.as_ptr(), start, units.len());
+        let _ = GlobalUnlock(memory);
+        EmptyClipboard()?;
+        // From here Windows owns the memory, unless this fails.
+        if let Err(err) = SetClipboardData(CF_UNICODETEXT.0.into(), Some(HANDLE(memory.0))) {
+            let _ = GlobalFree(Some(memory));
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+// ---------- Strip kept clear at the top of the screen ----------
+
+#[derive(Default)]
+pub struct Strip {
+    active: bool,
+    current: RECT,
+}
+
+impl Strip {
+    fn send(hwnd: HWND, message: u32, rc: RECT) -> (usize, RECT) {
+        let mut data = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uCallbackMessage: STRIP_MESSAGE,
+            uEdge: ABE_TOP,
+            rc,
+            lParam: LPARAM(0),
+        };
+        (unsafe { SHAppBarMessage(message, &mut data) }, data.rc)
+    }
+
+    /// Returns where the strip starts, in real pixels.
+    pub fn reserve(&mut self, hwnd: HWND, screen: RECT, height: i32) -> i32 {
+        if !self.active {
+            if Self::send(hwnd, ABM_NEW, RECT::default()).0 == 0 {
+                return screen.top;
+            }
+            self.active = true;
+            self.current = RECT::default();
+        }
+        // Windows moves the wish below a taskbar docked at the top.
+        let wish = RECT { bottom: screen.top + height, ..screen };
+        let (_, mut rc) = Self::send(hwnd, ABM_QUERYPOS, wish);
+        rc.bottom = rc.top + height;
+        // Setting an unchanged position would only make every other bar move again.
+        if rc != self.current {
+            Self::send(hwnd, ABM_SETPOS, rc);
+            self.current = rc;
+        }
+        rc.top
+    }
+
+    pub fn release(&mut self, hwnd: HWND) {
+        if self.active {
+            self.active = false;
+            Self::send(hwnd, ABM_REMOVE, RECT::default());
+        }
+    }
+
+    /// Explorer forgets every strip when it restarts.
+    pub fn forget(&mut self) {
+        self.active = false;
+    }
+}
+
+// ---------- Window ----------
+
+pub fn screen() -> RECT {
+    unsafe {
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut info);
+        info.rcMonitor
+    }
+}
+
+pub fn scale(hwnd: HWND) -> f64 {
+    f64::from(unsafe { GetDpiForWindow(hwnd) }.max(96)) / 96.0
+}
+
+pub fn cursor() -> POINT {
+    let mut p = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut p) };
+    p
+}
+
+pub fn bounds(hwnd: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    unsafe { IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut r).is_ok() }.then_some(r)
+}
+
+pub fn place(hwnd: HWND, x: i32, y: i32, width: i32, height: i32) {
+    let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE) };
+}
+
+pub fn show(hwnd: HWND, visible: bool) {
+    let _ = unsafe { ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+}
+
+pub fn foreground() -> HWND {
+    unsafe { GetForegroundWindow() }
+}
+
+pub fn set_foreground(hwnd: HWND) {
+    let _ = unsafe { SetForegroundWindow(hwnd) };
+}
+
+// ---------- Encryption tied to the current Windows user ----------
+
+fn crypt(input: &[u8], protect: bool) -> Result<Vec<u8>> {
+    unsafe {
+        let data = CRYPT_INTEGER_BLOB { cbData: input.len() as u32, pbData: input.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        if protect {
+            CryptProtectData(&data, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)?;
+        } else {
+            CryptUnprotectData(&data, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)?;
+        }
+        // SAFETY: on success Windows filled `out`, and it is ours to free.
+        let result = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = LocalFree(Some(HLOCAL(out.pbData.cast())));
+        Ok(result)
+    }
+}
+
+pub fn encrypt(data: &[u8]) -> Result<Vec<u8>> {
+    crypt(data, true)
+}
+
+pub fn decrypt(data: &[u8]) -> Result<Vec<u8>> {
+    crypt(data, false)
+}
+
+pub fn error_box(text: &str) {
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Dynamic Island"), MB_ICONERROR) };
+}

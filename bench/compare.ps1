@@ -1,0 +1,112 @@
+# Installs both versions on the same Windows machine and measures them the same way,
+# by watching the actual screen. Expects the installers in ./got.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class S {
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  static IntPtr dc = GetDC(IntPtr.Zero);
+  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 40 && (c >> 8 & 255) < 40 && (c >> 16 & 255) < 40; }
+}
+'@
+$apps = @(
+  @{ Name = 'Basic'; Setup = 'got/setup/Dynamic-Island-Setup.exe'; Folder = "$env:LOCALAPPDATA\Programs\dynamic-island-basic"; Exe = 'Dynamic Island.exe' },
+  @{ Name = 'Rust'; Setup = 'got/setup-rust/Dynamic-Island-Rust-Setup.exe'; Folder = "$env:LOCALAPPDATA\Dynamic Island Rust"; Exe = 'dynamic-island-rust.exe' }
+)
+$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
+[S]::SetCursorPos(5, 700) | Out-Null
+(New-Object -ComObject Shell.Application).MinimizeAll()
+
+function Median($v) { $s = @($v | Sort-Object); $s[[int][math]::Floor($s.Count / 2)] }
+function WaitFor([scriptblock]$ready, $seconds, $what) {
+  $t = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (& $ready)) { if ($t.Elapsed.TotalSeconds -gt $seconds) { throw "Timed out: $what" } }
+}
+function Open($app) {
+  if ([S]::Dark($mid, 20)) { throw 'The screen is already dark where the island goes' }
+  $t = [Diagnostics.Stopwatch]::StartNew()
+  $app.Process = Start-Process (Join-Path $app.Folder $app.Exe) -PassThru
+  WaitFor { [S]::Dark($mid, 20) } 40 "$($app.Name) to appear"
+  $t.Elapsed.TotalMilliseconds
+}
+function Close-App($app) {
+  [S]::PostMessage([S]::FindWindow([NullString]::Value, 'Dynamic Island'), 0x10, 0, 0) | Out-Null
+  if (-not $app.Process.WaitForExit(10000)) { throw "$($app.Name) did not quit" }
+  WaitFor { -not [S]::Dark($mid, 20) } 10 'the island to disappear'
+  Start-Sleep 2
+}
+function Family($id) {
+  $all = Get-CimInstance Win32_Process
+  $ids = @($id)
+  do {
+    $n = $ids.Count
+    $ids += @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId)
+  } while ($ids.Count -gt $n)
+  $ids
+}
+
+foreach ($a in $apps) {
+  Start-Process (Resolve-Path $a.Setup) -ArgumentList '/S' -Wait
+  $a.Open = @(); $a.Copy = @(); $a.Memory = @(); $a.Cpu = @()
+  $a.SetupMB = (Get-Item $a.Setup).Length / 1MB
+  $a.InstalledMB = (Get-ChildItem $a.Folder -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+}
+# Take turns, so a slow moment on the machine does not hurt only one of them.
+foreach ($round in 0..8) {
+  foreach ($a in $apps) {
+    $ms = Open $a
+    if ($round -eq 0) { $a.First = $ms } else { $a.Open += $ms }
+    Start-Sleep 1
+    Close-App $a
+  }
+}
+foreach ($round in 1..2) {
+  foreach ($a in $apps) {
+    Open $a | Out-Null
+    Start-Sleep 10
+    $ids = Family $a.Process.Id
+    $cpu = { (Get-Process -Id $ids -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum }
+    $before = & $cpu
+    Start-Sleep 15
+    $a.Cpu += ((& $cpu) - $before) / 15000 * 100
+    $a.Memory += (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+    foreach ($i in 1..8) {
+      Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
+      $t = [Diagnostics.Stopwatch]::StartNew()
+      [Windows.Forms.Clipboard]::SetText("copy $round $i $($a.Name)")
+      WaitFor { [S]::Dark($mid + 80, 20) } 5 'Copied to show'
+      $a.Copy += $t.Elapsed.TotalMilliseconds
+    }
+    Start-Sleep 3
+    Close-App $a
+  }
+}
+$logic = @{ Basic = (node bench/history.js | ConvertFrom-Json); Rust = (& ./got/bench-tool/bench.exe | ConvertFrom-Json) }
+
+$rows = foreach ($a in $apps) {
+  $a.Result = [ordered]@{
+    'Opens, first time (ms)' = $a.First
+    'Opens, usual (ms)' = Median $a.Open
+    'Copy until "Copied" shows (ms)' = Median $a.Copy
+    'Search 100 long items (microseconds)' = $logic[$a.Name].searchMicros
+    'Add an item (microseconds)' = $logic[$a.Name].addMicros
+    'Memory at rest (MB)' = ($a.Memory | Measure-Object -Average).Average
+    'Processor at rest (% of one core)' = ($a.Cpu | Measure-Object -Average).Average
+    'Installer (MB)' = $a.SetupMB
+    'Installed (MB)' = $a.InstalledMB
+  }
+}
+$out = @('| Measure | Basic | Rust | Basic / Rust |', '|---|---|---|---|')
+foreach ($k in $apps[0].Result.Keys) {
+  $b = $apps[0].Result[$k]; $r = $apps[1].Result[$k]
+  $out += '| {0} | {1:N1} | {2:N1} | {3:N1}x |' -f $k, $b, $r, $(if ($r) { $b / $r } else { 0 })
+}
+$out += '', "All opens, ms. Basic: $(($apps[0].Open | ForEach-Object { [int]$_ }) -join ' '). Rust: $(($apps[1].Open | ForEach-Object { [int]$_ }) -join ' ')."
+$out += "All copies, ms. Basic: $(($apps[0].Copy | ForEach-Object { [int]$_ }) -join ' '). Rust: $(($apps[1].Copy | ForEach-Object { [int]$_ }) -join ' ')."
+$out | Write-Host
+if ($env:GITHUB_STEP_SUMMARY) { $out | Add-Content $env:GITHUB_STEP_SUMMARY }

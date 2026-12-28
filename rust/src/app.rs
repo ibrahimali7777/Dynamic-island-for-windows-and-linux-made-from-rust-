@@ -1,0 +1,428 @@
+use crate::win::{self, Event, Strip};
+use island_core::{History, Preview, MAX_CHARS};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow};
+use windows::Win32::Foundation::HWND;
+
+const WIDTH: f64 = 480.0;
+const HEIGHT: f64 = 480.0;
+const STRIP: f64 = 44.0; // height kept clear for the island
+const NOTE_CHARS: usize = 200_000;
+
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    pinned: Vec<String>,
+    note: String,
+    position: f64, // 0 is far left, 1 is far right
+    keep_clear: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true }
+    }
+}
+
+/// Only used on the main thread. The lock is there because Tauri requires it.
+struct Island {
+    file: PathBuf,
+    saved: Saved,
+    history: History,
+    paused: bool,
+    own_copy: Option<String>,
+    strip: Strip,
+    strip_top: i32,
+    drag: Option<(i32, f64)>,
+    hidden_by_user: bool,
+    hidden_by_fullscreen: bool,
+    previous_window: usize,
+}
+
+type Shared<'a> = State<'a, Mutex<Island>>;
+
+fn lock<'a>(state: &'a Shared) -> MutexGuard<'a, Island> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn hwnd(window: &WebviewWindow) -> Option<HWND> {
+    window.hwnd().ok()
+}
+
+impl Island {
+    fn load(file: PathBuf) -> Self {
+        let mut saved = match fs::read(&file) {
+            Ok(bytes) => win::decrypt(&bytes)
+                .ok()
+                .and_then(|json| serde_json::from_slice(&json).ok())
+                .unwrap_or_else(|| {
+                    // Keep the unreadable file so the next save does not destroy it.
+                    let _ = fs::rename(&file, file.with_extension("broken"));
+                    Saved::default()
+                }),
+            Err(_) => Saved::default(),
+        };
+        if !(0.0..=1.0).contains(&saved.position) {
+            saved.position = 0.5;
+        }
+        Self {
+            file,
+            history: History::new(saved.pinned.clone()),
+            saved,
+            paused: false,
+            own_copy: None,
+            strip: Strip::default(),
+            strip_top: 0,
+            drag: None,
+            hidden_by_user: false,
+            hidden_by_fullscreen: false,
+            previous_window: 0,
+        }
+    }
+
+    fn save(&mut self) {
+        self.saved.pinned = self.history.pinned_texts();
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let bytes = win::encrypt(&serde_json::to_vec(&self.saved)?)?;
+            let temp = self.file.with_extension("tmp");
+            fs::write(&temp, bytes)?;
+            Ok(fs::rename(&temp, &self.file)?)
+        })();
+        if let Err(err) = result {
+            eprintln!("Could not save: {err}");
+        }
+    }
+
+    fn place(&self, window: HWND) {
+        let (screen, scale) = (win::screen(), win::scale(window));
+        let screen_width = screen.right - screen.left;
+        let width = ((WIDTH * scale).round() as i32).min(screen_width);
+        let height = ((HEIGHT * scale).round() as i32).min(screen.bottom - screen.top);
+        let x = screen.left + (f64::from(screen_width - width) * self.saved.position).round() as i32;
+        win::place(window, x, self.strip_top, width, height);
+    }
+
+    fn layout(&mut self, window: HWND) {
+        if self.saved.keep_clear && !self.hidden_by_user {
+            let height = (STRIP * win::scale(window)).round() as i32;
+            self.strip_top = self.strip.reserve(window, win::screen(), height);
+        } else {
+            self.strip.release(window);
+            self.strip_top = win::screen().top;
+            self.hidden_by_fullscreen = false; // Windows only reports this while a strip is held
+        }
+        self.place(window);
+    }
+
+    fn update_visibility(&self, window: HWND) {
+        win::show(window, !self.hidden_by_user && !self.hidden_by_fullscreen);
+    }
+
+    fn set_hidden(&mut self, window: HWND, hidden: bool) {
+        self.hidden_by_user = hidden;
+        self.layout(window);
+        self.update_visibility(window);
+    }
+}
+
+// ---------- Commands the page can call ----------
+
+#[derive(Serialize)]
+struct PageState {
+    note: String,
+    paused: bool,
+}
+
+#[tauri::command]
+fn state(island: Shared) -> PageState {
+    let island = lock(&island);
+    PageState { note: island.saved.note.clone(), paused: island.paused }
+}
+
+#[tauri::command]
+fn search(island: Shared, query: String) -> Vec<Preview> {
+    lock(&island).history.search(&query)
+}
+
+#[tauri::command]
+fn copy(window: WebviewWindow, island: Shared, id: u32) -> bool {
+    let mut island = lock(&island);
+    let (Some(hwnd), Some(text)) = (hwnd(&window), island.history.text(id).map(str::to_owned)) else {
+        return false;
+    };
+    if let Err(err) = win::write_clipboard(hwnd, &text) {
+        eprintln!("Could not copy: {err}");
+        return false;
+    }
+    island.own_copy = Some(text.clone());
+    island.history.add(text);
+    true
+}
+
+#[tauri::command]
+fn pin(island: Shared, id: u32) {
+    let mut island = lock(&island);
+    island.history.toggle_pin(id);
+    island.save();
+}
+
+#[tauri::command]
+fn remove(island: Shared, id: u32) {
+    let mut island = lock(&island);
+    island.history.remove(id);
+    island.save();
+}
+
+#[tauri::command]
+fn clear(island: Shared) {
+    lock(&island).history.clear_unpinned();
+}
+
+#[tauri::command]
+fn pause(island: Shared, on: bool) {
+    lock(&island).paused = on;
+}
+
+#[tauri::command]
+fn save_note(island: Shared, text: String) {
+    let mut island = lock(&island);
+    island.saved.note = text.chars().take(NOTE_CHARS).collect();
+    island.save();
+}
+
+/// When off, clicks reach the window below.
+#[tauri::command]
+fn set_interactive(window: WebviewWindow, on: bool) {
+    let _ = window.set_ignore_cursor_events(!on);
+}
+
+#[tauri::command]
+fn focus(window: WebviewWindow, island: Shared) {
+    let current = win::foreground();
+    if hwnd(&window) != Some(current) {
+        lock(&island).previous_window = current.0 as usize;
+    }
+    let _ = window.set_focus();
+}
+
+/// Gives the keyboard back to the app that had it before the shortcut.
+#[tauri::command]
+fn blur(window: WebviewWindow, island: Shared) {
+    let previous = std::mem::take(&mut lock(&island).previous_window);
+    if previous != 0 && hwnd(&window) == Some(win::foreground()) {
+        win::set_foreground(HWND(previous as *mut _));
+    }
+}
+
+#[tauri::command]
+fn drag_start(island: Shared) {
+    let mut island = lock(&island);
+    island.drag = Some((win::cursor().x, island.saved.position));
+}
+
+#[tauri::command]
+fn drag_move(window: WebviewWindow, island: Shared) {
+    let mut island = lock(&island);
+    let (Some((from, position)), Some(hwnd)) = (island.drag, hwnd(&window)) else { return };
+    let screen = win::screen();
+    let room = f64::from(screen.right - screen.left) - WIDTH * win::scale(hwnd);
+    if room > 0.0 {
+        island.saved.position = (position + f64::from(win::cursor().x - from) / room).clamp(0.0, 1.0);
+        island.place(hwnd);
+    }
+}
+
+#[tauri::command]
+fn drag_end(island: Shared) {
+    let mut island = lock(&island);
+    island.drag = None;
+    island.save();
+}
+
+// ---------- News from Windows ----------
+
+fn on_event(app: &AppHandle, event: Event) {
+    let Some(window) = app.get_webview_window("island") else { return };
+    let Some(hwnd) = hwnd(&window) else { return };
+    let state = app.state::<Mutex<Island>>();
+    let mut island = lock(&state);
+    match event {
+        Event::Clipboard => match win::read_clipboard(MAX_CHARS) {
+            Ok(Some(text)) => {
+                let own = island.own_copy.take().is_some_and(|t| t == text);
+                if !own && !island.paused && island.history.add(text) {
+                    let _ = window.emit("copied", ());
+                }
+            }
+            Ok(None) => {}
+            Err(err) => eprintln!("Clipboard is busy: {err}"),
+        },
+        Event::Hotkey => {
+            island.hidden_by_fullscreen = false;
+            if island.hidden_by_user {
+                island.set_hidden(hwnd, false);
+            } else {
+                island.update_visibility(hwnd);
+            }
+            let _ = window.emit("toggle", ());
+        }
+        Event::Layout => island.layout(hwnd),
+        Event::Fullscreen(on) => {
+            island.hidden_by_fullscreen = on && island.saved.keep_clear;
+            island.update_visibility(hwnd);
+        }
+        Event::ShellRestarted => {
+            island.strip.forget();
+            island.layout(hwnd);
+        }
+        Event::Show => island.set_hidden(hwnd, false),
+    }
+}
+
+/// Passes events to the main thread, and between them tells the page where the
+/// mouse is. Clicks pass through the window, so it gets no mouse events itself.
+fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
+    let hwnd = HWND(hwnd as *mut _);
+    let app = window.app_handle().clone();
+    let tick = Duration::from_millis(50);
+    let mut next = Instant::now() + tick;
+    let mut was_inside = false;
+    loop {
+        match events.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            Ok(event) => {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || on_event(&handle, event));
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => next = Instant::now() + tick,
+        }
+        let Some(b) = win::bounds(hwnd) else { continue };
+        let p = win::cursor();
+        let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
+        if inside {
+            let scale = win::scale(hwnd);
+            let _ = window.emit("cursor", (f64::from(p.x - b.left) / scale, f64::from(p.y - b.top) / scale));
+        } else if was_inside {
+            let _ = window.emit("cursor", ());
+        }
+        was_inside = inside;
+    }
+}
+
+fn create_tray(app: &AppHandle, keep_clear: bool) -> tauri::Result<()> {
+    let menu = Menu::with_items(app, &[
+        &MenuItem::with_id(app, "show", "Show or hide", true, None::<&str>)?,
+        &CheckMenuItem::with_id(app, "clear", "Keep windows below the island", true, keep_clear, None::<&str>)?,
+        &MenuItem::with_id(app, "centre", "Move back to centre", true, None::<&str>)?,
+        &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+    ])?;
+    let mut tray = TrayIconBuilder::new().tooltip("Dynamic Island").menu(&menu).on_menu_event(|app, event| {
+        if event.id() == "quit" {
+            return app.exit(0);
+        }
+        let Some(hwnd) = app.get_webview_window("island").as_ref().and_then(hwnd) else { return };
+        let state = app.state::<Mutex<Island>>();
+        let mut island = lock(&state);
+        match event.id().as_ref() {
+            "show" => {
+                let hidden = !island.hidden_by_user;
+                island.set_hidden(hwnd, hidden);
+            }
+            "clear" => {
+                island.saved.keep_clear = !island.saved.keep_clear;
+                island.layout(hwnd);
+                island.save();
+            }
+            "centre" => {
+                island.saved.position = 0.5;
+                island.place(hwnd);
+                island.save();
+            }
+            _ => {}
+        }
+    });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let folder = app.path().app_data_dir()?;
+    fs::create_dir_all(&folder)?;
+    let island = Island::load(folder.join("island.dat"));
+    let keep_clear = island.saved.keep_clear;
+    app.manage(Mutex::new(island));
+
+    let window = WebviewWindowBuilder::new(app, "island", WebviewUrl::default())
+        .title("Dynamic Island")
+        .inner_size(WIDTH, HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .initialization_script(include_str!("bridge.js"))
+        // The island never needs the internet, so no address can be looked up.
+        // The first option is what Tauri normally passes.
+        .additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking",
+        )
+        .on_navigation(|url| url.host_str() == Some("tauri.localhost"))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?;
+    window.set_ignore_cursor_events(true)?;
+
+    let hwnd = window.hwnd()?;
+    let (sender, events) = channel();
+    win::watch(hwnd, sender)?;
+    lock(&app.state::<Mutex<Island>>()).layout(hwnd);
+    let address = hwnd.0 as usize;
+    thread::spawn(move || watch(window, address, events));
+    create_tray(app.handle(), keep_clear)?;
+    Ok(())
+}
+
+pub fn run() {
+    if !win::first_copy() {
+        return;
+    }
+    let app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end
+        ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Ok(hwnd) = window.hwnd() {
+                    lock(&window.state::<Mutex<Island>>()).strip.release(hwnd);
+                }
+            }
+        })
+        .setup(setup)
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|app, event| {
+            if let RunEvent::ExitRequested { .. } = event {
+                if let Some(hwnd) = app.get_webview_window("island").as_ref().and_then(hwnd) {
+                    lock(&app.state::<Mutex<Island>>()).strip.release(hwnd);
+                }
+            }
+        }),
+        Err(err) => win::error_box(&format!("The island could not start.\n\n{err}")),
+    }
+}

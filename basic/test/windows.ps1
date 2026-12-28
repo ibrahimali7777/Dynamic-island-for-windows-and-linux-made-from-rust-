@@ -1,6 +1,7 @@
 # Installs the finished app on a real Windows desktop and checks it there.
-# Used by the GitHub build. Usage: windows.ps1 -Setup <installer> -Out <folder>
-param([string]$Setup, [string]$Out)
+# Used by the GitHub build, for both versions. -Exe is where it installs, inside
+# the user's local app data folder.
+param([string]$Setup, [string]$Out, [string]$Exe)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -39,11 +40,9 @@ function Light($x, $y) {
 
 $before = [W]::Top()
 Start-Process $Setup -ArgumentList '/S' -Wait
-$exe = Join-Path $env:LOCALAPPDATA 'Programs\dynamic-island-basic\Dynamic Island.exe'
-if (-not (Test-Path $exe)) {
-  $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Dynamic Island.exe' | Select-Object -First 1).FullName
-}
-Check 'installs without admin rights' ([bool]$exe) $exe
+$exe = Join-Path $env:LOCALAPPDATA $Exe
+$name = [IO.Path]::GetFileNameWithoutExtension($exe)
+Check 'installs without admin rights' (Test-Path $exe) $exe
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Process $exe
 Start-Sleep 6
@@ -88,10 +87,15 @@ Start-Sleep 2
 Check 'comes back afterwards' ([W]::IsWindowVisible($island)) 'full-screen window closed'
 Stop-Process -Id $max.Id
 
-$procs = @(Get-Process 'Dynamic Island').Id
+$all = Get-CimInstance Win32_Process
+$procs = @(Get-Process $name).Id
+do { # include the helper programs it started
+  $count = $procs.Count
+  $procs = @($procs) + @($all | Where-Object { $_.ParentProcessId -in $procs -and $_.ProcessId -notin $procs } | ForEach-Object ProcessId)
+} while ($procs.Count -gt $count)
 $net = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $procs })
 Check 'no network connections' ($net.Count -eq 0) "$($net.Count) found"
 [W]::PostMessage($island, 0x10, 0, 0) | Out-Null
 Start-Sleep 3
-Check 'quits and gives the strip back' (-not (Get-Process 'Dynamic Island' -ErrorAction SilentlyContinue) -and [W]::Top() -eq $before) "work area starts at $([W]::Top())"
+Check 'quits and gives the strip back' (-not (Get-Process $name -ErrorAction SilentlyContinue) -and [W]::Top() -eq $before) "work area starts at $([W]::Top())"
 if ($failed) { throw "Failed: $($failed -join ', ')" }

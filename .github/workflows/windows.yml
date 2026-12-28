@@ -1,7 +1,7 @@
 name: Windows build
 on:
   push:
-    paths: ['basic/**', '.github/workflows/windows.yml']
+    paths: ['basic/**', 'rust/**', 'bench/**', '.github/workflows/windows.yml']
 permissions:
   contents: read
 jobs:
@@ -31,7 +31,7 @@ jobs:
             basic/dist/SHA256.txt
       - name: Installed app test
         if: ${{ !cancelled() }}
-        run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Setup.exe -Out shots
+        run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Setup.exe -Out shots -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe'
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ./test/scan.ps1 -File dist/Dynamic-Island-Setup.exe
@@ -56,13 +56,70 @@ jobs:
             npm run --silent test:app
             if ($LASTEXITCODE) { exit 1 }
           }
-  clamav:
-    needs: build
-    runs-on: ubuntu-latest
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run: { shell: pwsh, working-directory: rust }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-${{ hashFiles('rust/Cargo.lock') }}
+      - run: cargo test --locked --lib
+      - run: npx --yes @tauri-apps/cli@2 build --bundles nsis -- --locked
+      - name: Collect the installer
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/bundle/nsis/*-setup.exe dist/Dynamic-Island-Rust-Setup.exe
+          $h = (Get-FileHash dist/Dynamic-Island-Rust-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  Dynamic-Island-Rust-Setup.exe" | Tee-Object dist/SHA256.txt
+          cargo build --locked --release --example bench
+          Copy-Item target/release/examples/bench.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-rust
+          path: |
+            rust/dist/Dynamic-Island-Rust-Setup.exe
+            rust/dist/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: bench-tool, path: rust/dist/bench.exe }
+      - name: Installed app test
+        run: ../basic/test/windows.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Out shots -Exe 'Dynamic Island Rust\dynamic-island-rust.exe'
+      - name: Virus scan
+        if: ${{ !cancelled() }}
+        run: ../basic/test/scan.ps1 -File dist/Dynamic-Island-Rust-Setup.exe
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: shots-rust, path: rust/shots }
+  compare:
+    needs: [build, rust]
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - uses: actions/download-artifact@v4
-        with: { name: setup }
+        with: { path: got }
+      - shell: pwsh
+        run: ./bench/compare.ps1
+  clamav:
+    needs: [build, rust]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: setup, file: Dynamic-Island-Setup.exe, app: 'app/Dynamic Island.exe' }
+          - { name: setup-rust, file: Dynamic-Island-Rust-Setup.exe, app: dynamic-island-rust.exe }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: '${{ matrix.name }}' }
       - name: Scan the installer and everything inside it
         run: |
           sudo apt-get update -qq
@@ -74,23 +131,8 @@ jobs:
           code=0; clamscan check.txt || code=$?
           rm check.txt
           [ "$code" = 1 ] || { echo "The scanner missed the test file"; exit 1; }
-          7z x -y -oinside Dynamic-Island-Setup.exe > /dev/null
+          7z x -y -oinside "${{ matrix.file }}" > /dev/null
           find inside -name '*.7z' -exec 7z x -y -oinside/app {} \; > /dev/null
-          test -f "inside/app/Dynamic Island.exe"
-          clamscan -r --max-scantime=0 --max-filesize=1000M --max-scansize=2000M --alert-exceeds-max=yes Dynamic-Island-Setup.exe inside
+          test -f "inside/${{ matrix.app }}"
+          clamscan -r --max-scantime=0 --max-filesize=1000M --max-scansize=2000M --alert-exceeds-max=yes "${{ matrix.file }}" inside
           echo "PASS  ClamAV caught the test file and found nothing in the app"
-  # Drafts are only visible to the owner until someone publishes them.
-  draft:
-    needs: [build, app-test, clamav]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: setup }
-      - uses: actions/download-artifact@v4
-        with: { name: shots }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release create "build-${{ github.run_number }}" --draft --target "${{ github.sha }}" --title "Dynamic Island for Windows" --notes-file SHA256.txt Dynamic-Island-Setup.exe SHA256.txt windows-*.png
