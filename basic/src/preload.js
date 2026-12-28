@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('island', {
   clear: () => ipcRenderer.invoke('clear'),
   pause: (value) => ipcRenderer.invoke('pause', value),
   setKeepClear: (value) => ipcRenderer.invoke('keep-clear', value),
+  setMoveAside: (value) => ipcRenderer.invoke('move-aside', value),
+  panelOpen: (value) => ipcRenderer.send('panel-open', value),
   centre: () => ipcRenderer.invoke('centre'),
   quit: () => ipcRenderer.send('quit'),
   folders: () => ipcRenderer.invoke('folders'),

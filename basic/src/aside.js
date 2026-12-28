@@ -1,0 +1,113 @@
+// Moves other windows out of the open panel's way, and puts them back afterwards.
+// Maximized windows follow the reserved strip by themselves; this looks after the rest.
+
+const SETTLE_MS = 250; // time Windows needs to rearrange after the strip changes
+const GW_HWNDNEXT = 2;
+const GW_OWNER = 4;
+const GWL_STYLE = -16;
+const GWL_EXSTYLE = -20;
+const WS_FRAME = 0x00c00000 | 0x00040000; // title bar or resizable edge
+const WS_EX_TOOLWINDOW = 0x80;
+const DWMWA_CLOAKED = 14;
+const SWP_QUIET = 0x4 | 0x10 | 0x4000; // keep order, do not activate, do not wait
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+class Aside {
+  // `setStrip(open)` makes the strip tall or normal. `zone()` is the open panel in real pixels.
+  constructor(setStrip, zone) {
+    this.setStrip = setStrip;
+    this.zone = zone;
+    this.wanted = false;
+    this.done = false;
+    this.moved = [];
+    this.supported = process.platform === 'win32';
+    if (!this.supported) return;
+    const koffi = require('koffi');
+    const user = koffi.load('user32.dll');
+    koffi.struct('ASIDE_RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
+    this.top = user.func('intptr_t __stdcall GetTopWindow(intptr_t h)');
+    this.next = user.func('intptr_t __stdcall GetWindow(intptr_t h, uint32_t cmd)');
+    this.visible = user.func('int32_t __stdcall IsWindowVisible(intptr_t h)');
+    this.minimized = user.func('int32_t __stdcall IsIconic(intptr_t h)');
+    this.maximized = user.func('int32_t __stdcall IsZoomed(intptr_t h)');
+    this.style = user.func('int32_t __stdcall GetWindowLongW(intptr_t h, int32_t index)');
+    this.getRect = user.func('int32_t __stdcall GetWindowRect(intptr_t h, _Out_ ASIDE_RECT *r)');
+    this.setPos = user.func('int32_t __stdcall SetWindowPos(intptr_t h, intptr_t after, int32_t x, int32_t y, int32_t w, int32_t hgt, uint32_t flags)');
+    this.attribute = koffi.load('dwmapi.dll').func('int32_t __stdcall DwmGetWindowAttribute(intptr_t h, uint32_t name, _Out_ uint32_t *value, uint32_t size)');
+  }
+
+  rect(h) {
+    const r = {};
+    return this.getRect(h, r) ? r : null;
+  }
+
+  // Ordinary app windows that are neither minimized nor maximized.
+  windows() {
+    const found = [];
+    let h = this.top(0);
+    for (let i = 0; Number(h) && i < 5000; i++, h = this.next(h, GW_HWNDNEXT)) {
+      if (!this.visible(h) || this.minimized(h) || this.maximized(h) || Number(this.next(h, GW_OWNER))) continue;
+      if (!(this.style(h, GWL_STYLE) & WS_FRAME) || this.style(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) continue;
+      const cloaked = [0];
+      this.attribute(h, DWMWA_CLOAKED, cloaked, 4);
+      const rect = cloaked[0] ? null : this.rect(h);
+      if (rect) found.push({ h, rect });
+    }
+    return found;
+  }
+
+  place(h, r) {
+    this.setPos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_QUIET);
+  }
+
+  // Works one change at a time, so quick opening and closing cannot mix up positions.
+  async set(open) {
+    this.wanted = open;
+    if (!this.supported || this.busy) return;
+    this.busy = true;
+    try {
+      while (this.done !== this.wanted) {
+        this.done = this.wanted;
+        if (this.done) await this.push();
+        else await this.restore();
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async push() {
+    const before = this.windows();
+    this.setStrip(true);
+    await sleep(SETTLE_MS);
+    const zone = this.zone();
+    for (const { h, rect } of before) {
+      let now = this.rect(h);
+      if (!now) continue;
+      if (now.left < zone.right && now.right > zone.left && now.top < zone.bottom && now.bottom > zone.top) {
+        const by = zone.bottom - now.top;
+        now = { left: now.left, right: now.right, top: now.top + by, bottom: now.bottom + by };
+        this.place(h, now);
+      }
+      if (now.left !== rect.left || now.top !== rect.top) this.moved.push({ h, rect, now });
+    }
+  }
+
+  async restore() {
+    this.setStrip(false);
+    await sleep(SETTLE_MS);
+    this.putBack();
+  }
+
+  // Leaves alone any window the user has moved since.
+  putBack() {
+    for (const { h, rect, now } of this.moved) {
+      const at = this.rect(h);
+      if (at && !this.minimized(h) && !this.maximized(h) && at.left === now.left && at.top === now.top) this.place(h, rect);
+    }
+    this.moved = [];
+  }
+}
+
+module.exports = { Aside };

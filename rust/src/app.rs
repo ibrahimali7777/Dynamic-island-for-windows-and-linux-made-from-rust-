@@ -2,7 +2,7 @@ use crate::win::{self, Event, Strip};
 use island_core::{History, Preview, MAX_CHARS};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -10,11 +10,14 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 400.0;
 const STRIP: f64 = 44.0; // height kept clear for the island
+const PANEL: (f64, f64) = (620.0, 346.0); // the open panel in style.css, with a small gap below
+/// Time Windows needs to rearrange after the strip changes.
+const SETTLE: Duration = Duration::from_millis(250);
 const NOTE_CHARS: usize = 200_000;
 /// Many apps copy in two steps. Reading between them blocks the second step and
 /// makes the other app's copy fail, so wait until the clipboard has been quiet.
@@ -27,12 +30,13 @@ struct Saved {
     note: String,
     position: f64, // 0 is far left, 1 is far right
     keep_clear: bool,
+    move_aside: bool,
     folders: Option<Vec<PathBuf>>,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, folders: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, folders: None }
     }
 }
 
@@ -49,6 +53,8 @@ struct Island {
     hidden_by_user: bool,
     hidden_by_fullscreen: bool,
     previous_window: usize,
+    panel_open: bool,
+    events: Sender<Event>,
 }
 
 type Shared<'a> = State<'a, Mutex<Island>>;
@@ -62,7 +68,7 @@ fn hwnd(window: &WebviewWindow) -> Option<HWND> {
 }
 
 impl Island {
-    fn load(file: PathBuf) -> Self {
+    fn load(file: PathBuf, events: Sender<Event>) -> Self {
         let mut saved = match fs::read(&file) {
             Ok(bytes) => win::decrypt(&bytes)
                 .ok()
@@ -89,6 +95,8 @@ impl Island {
             hidden_by_user: false,
             hidden_by_fullscreen: false,
             previous_window: 0,
+            panel_open: false,
+            events,
         }
     }
 
@@ -116,7 +124,8 @@ impl Island {
 
     fn layout(&mut self, window: HWND) {
         if self.saved.keep_clear && !self.hidden_by_user {
-            let height = (STRIP * win::scale(window)).round() as i32;
+            let height = if self.panel_open { PANEL.1 } else { STRIP };
+            let height = (height * win::scale(window)).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
             self.strip.release(window);
@@ -145,6 +154,8 @@ struct PageState {
     paused: bool,
     #[serde(rename = "keepClear")]
     keep_clear: bool,
+    #[serde(rename = "moveAside")]
+    move_aside: bool,
 }
 
 /// The page asks for this first, so it is running and the quick-start pill can go.
@@ -152,7 +163,7 @@ struct PageState {
 fn state(island: Shared) -> PageState {
     win::end_splash();
     let island = lock(&island);
-    PageState { note: island.saved.note.clone(), paused: island.paused, keep_clear: island.saved.keep_clear }
+    PageState { note: island.saved.note.clone(), paused: island.paused, keep_clear: island.saved.keep_clear, move_aside: island.saved.move_aside }
 }
 
 #[tauri::command]
@@ -217,6 +228,20 @@ fn set_keep_clear(window: WebviewWindow, island: Shared, on: bool) {
 }
 
 #[tauri::command]
+fn set_move_aside(island: Shared, on: bool) {
+    let mut island = lock(&island);
+    island.saved.move_aside = on;
+    let _ = island.events.send(Event::Panel(on));
+    island.save();
+}
+
+#[tauri::command]
+fn panel_open(island: Shared, open: bool) {
+    let island = lock(&island);
+    let _ = island.events.send(Event::Panel(open && island.saved.move_aside));
+}
+
+#[tauri::command]
 fn centre(window: WebviewWindow, island: Shared) {
     let mut island = lock(&island);
     island.saved.position = 0.5;
@@ -226,9 +251,14 @@ fn centre(window: WebviewWindow, island: Shared) {
     island.save();
 }
 
+/// This button is inside the open panel, so windows get time to return first.
 #[tauri::command]
-fn quit(app: AppHandle) {
-    app.exit(0);
+fn quit(app: AppHandle, island: Shared) {
+    let _ = lock(&island).events.send(Event::Panel(false));
+    thread::spawn(move || {
+        thread::sleep(SETTLE * 3);
+        app.exit(0);
+    });
 }
 
 #[tauri::command]
@@ -351,8 +381,22 @@ fn on_event(app: &AppHandle, event: Event) {
             island.strip.forget();
             island.layout(hwnd);
         }
+        Event::Strip(open) => {
+            island.panel_open = open;
+            island.layout(hwnd);
+        }
+        Event::Panel(_) => {} // handled by `watch`
         Event::Show => island.set_hidden(hwnd, false),
     }
+}
+
+/// The open panel in real pixels.
+fn panel_zone(hwnd: HWND) -> RECT {
+    let scale = win::scale(hwnd);
+    let b = win::bounds(hwnd).unwrap_or_default();
+    let half = (PANEL.0 * scale / 2.0) as i32;
+    let middle = (b.left + b.right) / 2;
+    RECT { left: middle - half, right: middle + half, top: b.top, bottom: b.top + (PANEL.1 * scale) as i32 }
 }
 
 /// Passes events to the main thread, and between them tells the page where the
@@ -364,6 +408,11 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let mut next = Instant::now() + tick;
     let mut was_inside = false;
     let mut read_at: Option<Instant> = None;
+    // Moving windows happens in steps, one change at a time, so quick opening
+    // and closing cannot mix up their positions.
+    let mut aside = win::Aside::default();
+    let (mut wanted, mut done) = (false, false);
+    let mut settled_at: Option<Instant> = None;
     let send = |event| {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || on_event(&handle, event));
@@ -372,6 +421,7 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         let wake = read_at.map_or(next, |at| at.min(next));
         match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok(Event::Clipboard) => read_at = Some(Instant::now() + CLIPBOARD_QUIET),
+            Ok(Event::Panel(open)) => wanted = open,
             Ok(event) => send(event),
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
@@ -384,6 +434,22 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             continue;
         }
         next = Instant::now() + tick;
+        if settled_at.is_some_and(|at| at <= Instant::now()) {
+            settled_at = None;
+            if done {
+                aside.push(panel_zone(hwnd));
+            } else {
+                aside.put_back();
+            }
+        }
+        if settled_at.is_none() && done != wanted {
+            done = wanted;
+            if done {
+                aside.remember();
+            }
+            send(Event::Strip(done));
+            settled_at = Some(Instant::now() + SETTLE);
+        }
         let Some(b) = win::bounds(hwnd) else { continue };
         let p = win::cursor();
         let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
@@ -423,9 +489,10 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let (sender, events) = channel();
     let folder = app.path().app_data_dir()?;
     fs::create_dir_all(&folder)?;
-    let mut island = Island::load(folder.join("island.dat"));
+    let mut island = Island::load(folder.join("island.dat"), sender.clone());
     let paths = app.path();
     island.saved.folders.get_or_insert_with(|| {
         [paths.desktop_dir(), paths.document_dir(), paths.download_dir()].into_iter().flatten().collect()
@@ -457,7 +524,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     window.set_ignore_cursor_events(true)?;
 
     let hwnd = window.hwnd()?;
-    let (sender, events) = channel();
     win::watch(hwnd, sender)?;
     lock(&app.state::<Mutex<Island>>()).layout(hwnd);
     let address = hwnd.0 as usize;
@@ -472,7 +538,7 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            set_keep_clear, centre, quit, folders, add_folder, open_folder, remove_folder,
+            set_keep_clear, set_move_aside, panel_open, centre, quit, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end
         ])
         .on_window_event(|window, event| {

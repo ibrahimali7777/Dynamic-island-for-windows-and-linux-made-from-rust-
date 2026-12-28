@@ -64,6 +64,11 @@ $h = [W]::FindWindow([NullString]::Value, 'MaxTest')
 [W]::GetWindowRect($h, [ref]$r) | Out-Null
 Check 'maximized window starts below the island' ($h -ne 0 -and $r.T -ge $top - 12) "window top is $($r.T)"
 Shot 'windows-1-resting'
+$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
+$float = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FloatTest', "`$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 200), 90, 400, 200")
+Start-Sleep 4
+function TopOf($title) { $q = New-Object R; [W]::GetWindowRect([W]::FindWindow([NullString]::Value, $title), [ref]$q) | Out-Null; $q.T }
+$floatTop = TopOf 'FloatTest'; $maxTop = TopOf 'MaxTest'
 Set-Clipboard 'Copied from another Windows app'
 Start-Sleep -Milliseconds 900
 Shot 'windows-2-copied'
@@ -76,7 +81,6 @@ foreach ($i in 1..15) {
 Check 'never breaks copying in other apps' ($bad -eq 0) "$bad of 15 copies failed"
 Set-Clipboard 'Copied from another Windows app'
 Start-Sleep 1
-$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 [W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
 [W]::SetCursorPos($mid, $before + 22) | Out-Null
 Start-Sleep -Milliseconds 1500
@@ -86,8 +90,12 @@ Check 'pointing at it opens it' ((Light $mid 322) -lt 0.2) "brightness $(Light $
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
 Shot 'windows-4-timer'
+Check 'windows move aside when it opens' ((TopOf 'FloatTest') -ge 330 -and (TopOf 'MaxTest') -ge 330) "normal window at $(TopOf 'FloatTest'), was $floatTop; maximized at $(TopOf 'MaxTest'), was $maxTop"
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 2
+Check 'windows return to their places' ($floatTop -eq (TopOf 'FloatTest') -and $maxTop -eq (TopOf 'MaxTest')) "normal window at $(TopOf 'FloatTest'), maximized at $(TopOf 'MaxTest')"
+Stop-Process -Id $float.Id
+Start-Sleep 1
 Check 'moving away closes it' ((Light $mid 322) -gt 0.5) "brightness $(Light $mid 322)"
 
 $full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')

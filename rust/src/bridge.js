@@ -14,6 +14,8 @@
     clear: () => call('clear'),
     pause: (on) => call('pause', { on }),
     setKeepClear: (on) => call('set_keep_clear', { on }),
+    setMoveAside: (on) => call('set_move_aside', { on }),
+    panelOpen: (open) => call('panel_open', { open }),
     centre: () => call('centre'),
     quit: () => call('quit'),
     folders: () => call('folders'),

@@ -8,6 +8,7 @@ let messageTimer;
 let hoverTimer;
 let dragging = false;
 let hovering = false;
+let asideTimer;
 
 function render() {
   const live = timer.running;
@@ -22,6 +23,9 @@ function setOpen(value) {
   clearTimeout(hoverTimer);
   if (open === value) return;
   open = value;
+  // Windows wait a moment, so a quick pass of the mouse does not move them.
+  clearTimeout(asideTimer);
+  asideTimer = setTimeout(() => island.panelOpen(open), open ? 150 : 300);
   if (open) refresh();
   else document.activeElement?.blur();
   render();
@@ -201,6 +205,7 @@ $('folder-list').addEventListener('wheel', (e) => { $('folder-list').scrollLeft 
 /* ---------- Settings ---------- */
 $('recording').addEventListener('change', () => island.pause(!$('recording').checked));
 $('keep-clear').addEventListener('change', () => island.setKeepClear($('keep-clear').checked));
+$('move-aside').addEventListener('change', () => island.setMoveAside($('move-aside').checked));
 $('centre').addEventListener('click', () => island.centre());
 $('quit').addEventListener('click', () => { saveNote(); island.quit(); });
 
@@ -288,6 +293,7 @@ island.state().then((state) => {
   $('note-text').value = state.note;
   $('recording').checked = !state.paused;
   $('keep-clear').checked = state.keepClear;
+  $('move-aside').checked = state.moveAside;
 });
 renderTimer();
 render();

@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { History } = require('./history');
 const store = require('./store');
 const { Strip } = require('./strip');
+const { Aside } = require('./aside');
 const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
@@ -12,6 +13,7 @@ const clipboardReady = createWatch();
 const WIDTH = 680;
 const HEIGHT = 400;
 const STRIP = 44; // height kept clear for the island
+const PANEL = { width: 620, height: 346 }; // the open panel in style.css, with a small gap below
 const SHORTCUT = 'Control+Shift+Space';
 const POLL_MS = 100;
 const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href;
@@ -39,6 +41,8 @@ let retry = false;
 let saved;
 let strip;
 let stripTop = 0;
+let aside;
+let panelOpen = false;
 let hiddenByUser = false;
 let hiddenByFullscreen = false;
 let drag = null;
@@ -71,7 +75,7 @@ function layout() {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
     // The main display always starts at 0,0 on Windows.
     const top = strip.reserve({
-      left: 0, top: 0, right: Math.round(bounds.width * scaleFactor), height: Math.round(STRIP * scaleFactor),
+      left: 0, top: 0, right: Math.round(bounds.width * scaleFactor), height: Math.round((panelOpen ? PANEL.height : STRIP) * scaleFactor),
     });
     stripTop = Math.round(top / scaleFactor);
   } else {
@@ -79,6 +83,19 @@ function layout() {
     hiddenByFullscreen = false; // Windows only reports this while a strip is held
   }
   place();
+}
+
+// The open panel in real pixels.
+function panelZone() {
+  const { scaleFactor } = screen.getPrimaryDisplay();
+  const b = win.getBounds();
+  const left = b.x + (b.width - PANEL.width) / 2;
+  return {
+    left: Math.round(left * scaleFactor),
+    right: Math.round((left + PANEL.width) * scaleFactor),
+    top: Math.round(b.y * scaleFactor),
+    bottom: Math.round((b.y + PANEL.height) * scaleFactor),
+  };
 }
 
 function updateVisibility() {
@@ -174,7 +191,7 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside }));
   handle('search', (query) => history.search(String(query)));
   handle('copy', async (id) => {
     const item = history.get(id);
@@ -189,6 +206,8 @@ function handleMessages() {
   handle('clear', () => history.clearUnpinned());
   handle('pause', (on) => { paused = Boolean(on); });
   handle('keep-clear', (on) => { saved.keepClear = Boolean(on); layout(); save(); });
+  handle('move-aside', (on) => { saved.moveAside = Boolean(on); aside.set(saved.moveAside); save(); });
+  listen('panel-open', (open) => aside.set(Boolean(open) && saved.moveAside));
   handle('centre', () => { saved.position = 0.5; place(); save(); });
   handle('folders', () => saved.folders.map((f) => path.basename(f) || f));
   handle('add-folder', async () => {
@@ -257,6 +276,7 @@ app.whenReady().then(() => {
     onFullscreen: (on) => { hiddenByFullscreen = on; updateVisibility(); },
     onShellRestart: layout,
   });
+  aside = new Aside((open) => { panelOpen = open; layout(); }, panelZone);
   layout();
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', updateVisibility);
@@ -275,7 +295,7 @@ app.whenReady().then(() => {
   screen.on('display-added', layout);
   screen.on('display-removed', layout);
   app.on('second-instance', () => setHidden(false));
-  win.on('close', () => strip.release());
+  win.on('close', () => { strip.release(); aside.putBack(); });
   win.on('closed', () => {
     timers.forEach(clearInterval);
     // Normally gone long before this; it makes sure nothing can keep the app alive.

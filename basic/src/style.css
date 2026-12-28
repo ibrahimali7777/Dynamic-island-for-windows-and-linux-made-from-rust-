@@ -212,7 +212,7 @@ textarea { flex: 1; resize: none; padding: 13px 16px; border-radius: 20px; }
 #presets, .actions { display: flex; gap: 8px; }
 #presets .chosen { box-shadow: inset 0 0 0 1px var(--accent); }
 .actions button { min-width: 110px; padding: 9px 18px; font-weight: 600; font-size: 15px; }
-#settings { padding-top: 8px; }
+#settings { gap: 8px; }
 .setting { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px; background: var(--fill); border-radius: 16px; cursor: pointer; }
 [role="switch"] { appearance: none; width: 40px; height: 24px; padding: 2px; border-radius: 12px; background: #48484a; cursor: pointer; transition: background .2s; }
 [role="switch"]::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .25s var(--spring); }

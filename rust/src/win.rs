@@ -3,6 +3,7 @@
 use std::sync::mpsc::Sender;
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, GetMonitorInfoW, GetStockObject, MonitorFromPoint, SetWindowRgn, UpdateWindow, BLACK_BRUSH, HBRUSH, MONITORINFO,
     MONITOR_DEFAULTTOPRIMARY,
@@ -26,6 +27,10 @@ pub enum Event {
     Fullscreen(bool),
     ShellRestarted,
     Show,
+    /// The strip should become tall (panel open) or normal again.
+    Strip(bool),
+    /// The page opened or closed its panel.
+    Panel(bool),
 }
 
 const STRIP_MESSAGE: u32 = WM_APP + 0x51;
@@ -254,6 +259,79 @@ pub fn foreground() -> HWND {
 
 pub fn set_foreground(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
+}
+
+/// Ordinary app windows that are neither minimized nor maximized.
+fn ordinary_windows() -> Vec<(HWND, RECT)> {
+    let mut found = vec![];
+    unsafe {
+        let mut next = GetTopWindow(None);
+        for _ in 0..5000 {
+            let Ok(h) = next else { break };
+            next = GetWindow(h, GW_HWNDNEXT);
+            let style = WINDOW_STYLE(GetWindowLongW(h, GWL_STYLE) as u32);
+            let ex_style = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+            let framed = style.0 & (WS_CAPTION | WS_THICKFRAME).0 != 0;
+            if !movable(h) || !framed || ex_style.contains(WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER).is_ok() {
+                continue;
+            }
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+            if let Some(rect) = bounds(h).filter(|_| cloaked == 0) {
+                found.push((h, rect));
+            }
+        }
+    }
+    found
+}
+
+fn movable(h: HWND) -> bool {
+    unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && !IsZoomed(h).as_bool() }
+}
+
+fn put(h: HWND, r: RECT) {
+    let quiet = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    let _ = unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, quiet) };
+}
+
+/// Moves other windows out of the open panel's way, and puts them back afterwards.
+/// Maximized windows follow the reserved strip by themselves.
+#[derive(Default)]
+pub struct Aside {
+    before: Vec<(HWND, RECT)>,
+    moved: Vec<(HWND, RECT, RECT)>,
+}
+
+impl Aside {
+    /// Call before the strip grows.
+    pub fn remember(&mut self) {
+        self.before = ordinary_windows();
+    }
+
+    /// Call once Windows has rearranged for the taller strip.
+    pub fn push(&mut self, zone: RECT) {
+        for (h, rect) in self.before.drain(..) {
+            let Some(mut now) = bounds(h) else { continue };
+            if now.left < zone.right && now.right > zone.left && now.top < zone.bottom && now.bottom > zone.top {
+                let by = zone.bottom - now.top;
+                now.top += by;
+                now.bottom += by;
+                put(h, now);
+            }
+            if (now.left, now.top) != (rect.left, rect.top) {
+                self.moved.push((h, rect, now));
+            }
+        }
+    }
+
+    /// Call once the strip is normal again. Leaves alone any window the user has moved since.
+    pub fn put_back(&mut self) {
+        for (h, rect, now) in self.moved.drain(..) {
+            if movable(h) && bounds(h).is_some_and(|at| (at.left, at.top) == (now.left, now.top)) {
+                put(h, rect);
+            }
+        }
+    }
 }
 
 /// Opens a folder in File Explorer.
