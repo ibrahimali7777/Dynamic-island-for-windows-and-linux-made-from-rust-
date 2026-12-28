@@ -3,7 +3,7 @@ const { app, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULTS = { pinned: [], note: '', position: 0.5, keepClear: true, moveAside: true, autoHide: false, limits: [], folders: null, power: null };
+const DEFAULTS = { pinned: [], note: '', position: 0.5, keepClear: true, moveAside: true, notch: true, limits: [], folders: null, power: null };
 const file = () => path.join(app.getPath('userData'), 'island.json');
 
 function clean(data) {
@@ -13,7 +13,7 @@ function clean(data) {
   if (data.position >= 0 && data.position <= 1) out.position = data.position;
   if (typeof data.keepClear === 'boolean') out.keepClear = data.keepClear;
   if (typeof data.moveAside === 'boolean') out.moveAside = data.moveAside;
-  if (typeof data.autoHide === 'boolean') out.autoHide = data.autoHide;
+  if (typeof data.notch === 'boolean') out.notch = data.notch;
   if (Array.isArray(data.limits)) out.limits = data.limits.filter((l) => Number.isFinite(l?.percent) && Number.isFinite(l.minutes) && Number.isFinite(l.resets));
   if (data.power === 'low' || data.power === 'high') out.power = data.power;
   if (Array.isArray(data.folders)) out.folders = data.folders.filter((t) => typeof t === 'string');

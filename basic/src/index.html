@@ -6,7 +6,7 @@
   <title>Dynamic Island</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="tucked">
   <div id="handle" aria-hidden="true"></div>
   <main id="island" data-state="idle">
     <div class="skin" data-for="idle"><canvas class="glass"></canvas></div>
@@ -23,12 +23,12 @@
     <div id="panel" inert>
       <div id="top">
         <nav role="tablist" aria-label="Pages">
-          <button role="tab" data-tab="overview" data-also="note timer" aria-label="Home"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.2 10 3.8l6.5 5.4V16a.8.8 0 0 1-.8.8h-3.5v-4.4H7.800v4.400H4.300a.8.8 0 0 1-.8-.8z"/></svg></button>
-          <button role="tab" data-tab="clipboard" aria-label="Clipboard"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.500h-2A1.2 1.2 0 0 0 4.3 5.700v10a1.2 1.2 0 0 0 1.2 1.200h9a1.2 1.2 0 0 0 1.2-1.200v-10a1.2 1.2 0 0 0-1.2-1.200h-2M7.5 3.200h5v2.800h-5zM7.5 10h5M7.5 13h3"/></svg></button>
-          <button role="tab" data-tab="ai" aria-label="Claude Code"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3.800h11a1.7 1.7 0 0 1 1.7 1.700v9a1.7 1.7 0 0 1-1.7 1.700h-11a1.7 1.7 0 0 1-1.7-1.700v-9a1.7 1.7 0 0 1 1.7-1.700zM6.2 8l2.3 2-2.3 2M10.8 12.300h3"/></svg></button>
-          <button role="tab" data-tab="chat" aria-label="Chat"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.600c4 0 7 2.5 7 5.900s-3 5.9-7 5.900c-.8 0-1.5-.1-2.2-.3L4.3 16.700l.7-3C3.8 12.6 3 11.1 3 9.500c0-3.4 3-5.9 7-5.900z"/></svg></button>
-          <button role="tab" data-tab="folders" aria-label="Folders"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1.2 1.2 0 0 1 1.2-1.200h3.600l1.7 1.900h6.300A1.2 1.2 0 0 1 17 7.900v6.700a1.2 1.2 0 0 1-1.2 1.200H4.200A1.2 1.2 0 0 1 3 14.600z"/></svg></button>
-          <button role="tab" data-tab="settings" aria-label="Settings"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.200h7M14 6.200h3M3 13.800h3M10 13.800h7M12 4.200a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 11.800a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button>
+          <button role="tab" data-tab="overview" data-also="note timer" aria-label="Home"><span class="app" data-name="Home"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.2 10 3.8l6.5 5.4V16a.8.8 0 0 1-.8.8h-3.5v-4.4H7.800v4.400H4.300a.8.8 0 0 1-.8-.8z"/></svg></span></button>
+          <button role="tab" data-tab="clipboard" aria-label="Clipboard"><span class="app" data-name="Clipboard"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.500h-2A1.2 1.2 0 0 0 4.3 5.700v10a1.2 1.2 0 0 0 1.2 1.200h9a1.2 1.2 0 0 0 1.2-1.200v-10a1.2 1.2 0 0 0-1.2-1.200h-2M7.5 3.200h5v2.800h-5zM7.5 10h5M7.5 13h3"/></svg></span></button>
+          <button role="tab" data-tab="ai" aria-label="Claude Code"><span class="app" data-name="Claude Code"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3.800h11a1.7 1.7 0 0 1 1.7 1.700v9a1.7 1.7 0 0 1-1.7 1.700h-11a1.7 1.7 0 0 1-1.7-1.700v-9a1.7 1.7 0 0 1 1.7-1.700zM6.2 8l2.3 2-2.3 2M10.8 12.300h3"/></svg></span></button>
+          <button role="tab" data-tab="chat" aria-label="Chat"><span class="app" data-name="Chat"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.600c4 0 7 2.5 7 5.900s-3 5.9-7 5.900c-.8 0-1.5-.1-2.2-.3L4.3 16.700l.7-3C3.8 12.6 3 11.1 3 9.500c0-3.4 3-5.9 7-5.900z"/></svg></span></button>
+          <button role="tab" data-tab="folders" aria-label="Folders"><span class="app" data-name="Folders"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1.2 1.2 0 0 1 1.2-1.200h3.600l1.7 1.900h6.300A1.2 1.2 0 0 1 17 7.900v6.700a1.2 1.2 0 0 1-1.2 1.200H4.200A1.2 1.2 0 0 1 3 14.600z"/></svg></span></button>
+          <button role="tab" data-tab="settings" aria-label="Settings"><span class="app" data-name="Settings"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.200h7M14 6.200h3M3 13.800h3M10 13.800h7M12 4.200a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 11.800a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></span></button>
         </nav>
         <span id="clock"></span>
         <span id="battery" hidden></span>
@@ -132,10 +132,10 @@
             <button data-power="high" title="Glass and full animations">High-end</button>
           </span>
         </div>
+        <label class="setting" id="auto-hide-row">Rest as a small notch<input type="checkbox" role="switch" id="auto-hide"></label>
         <label class="setting">Save what I copy<input type="checkbox" role="switch" id="recording"></label>
-        <label class="setting">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
+        <label class="setting" id="keep-clear-row">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
         <label class="setting">Move windows aside when it opens<input type="checkbox" role="switch" id="move-aside"></label>
-        <label class="setting" id="auto-hide-row">Hide at the top until I point there<input type="checkbox" role="switch" id="auto-hide"></label>
         <label class="setting" id="startup-row">Start with Windows<input type="checkbox" role="switch" id="startup"></label>
         <div class="row">
           <button id="centre">Move to centre</button>

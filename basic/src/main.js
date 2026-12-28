@@ -90,7 +90,7 @@ function place() {
 function layout() {
   if (!alive()) return;
   stripTop = 0;
-  if (saved.keepClear && !saved.autoHide && !hiddenByUser) {
+  if (saved.keepClear && !saved.notch && !hiddenByUser) {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
     // The main display always starts at 0,0 on Windows.
     const top = strip.reserve({
@@ -183,7 +183,9 @@ function checkCursor() {
   const b = win.getBounds();
   const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
   // The island can change under a mouse that is still, so repeat now and then.
-  const changed = p.x !== lastCursor.x || p.y !== lastCursor.y || Date.now() - lastCursor.at >= 50;
+  // While the panel is open the page only needs to know when the mouse has left it.
+  const since = Date.now() - lastCursor.at;
+  const changed = since >= 50 || (!panelOpen && (p.x !== lastCursor.x || p.y !== lastCursor.y));
   if (inside && changed) {
     lastCursor = { x: p.x, y: p.y, at: Date.now() };
     win.webContents.send('cursor', p.x - b.x, p.y - b.y);
@@ -241,7 +243,7 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, startup: startup() }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.notch, power: saved.power, startup: startup() }));
   handle('usage', () => usage.read());
   listen('media', (name) => media(name));
   handle('power', (value) => {
@@ -249,7 +251,7 @@ function handleMessages() {
     saved.power = value;
     save();
   });
-  handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });
+  handle('auto-hide', (on) => { saved.notch = Boolean(on); layout(); save(); });
   handle('startup', (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on), name: STARTUP }); });
   listen('hide', () => setHidden(true));
   listen('show', () => { if (hiddenByUser) setHidden(false); });

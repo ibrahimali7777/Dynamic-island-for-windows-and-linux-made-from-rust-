@@ -33,7 +33,7 @@ struct Saved {
     position: f64, // 0 is far left, 1 is far right
     keep_clear: bool,
     move_aside: bool,
-    auto_hide: bool,
+    notch: bool, // rest as a small notch, not as the pill
     limits: Vec<Limit>,
     folders: Option<Vec<PathBuf>>,
     power: Option<Power>, // None until chosen
@@ -49,7 +49,7 @@ enum Power {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, limits: vec![], folders: None, power: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, notch: true, limits: vec![], folders: None, power: None }
     }
 }
 
@@ -134,7 +134,7 @@ impl Island {
     }
 
     fn layout(&mut self, window: HWND) {
-        if self.saved.keep_clear && !self.saved.auto_hide && !self.hidden_by_user {
+        if self.saved.keep_clear && !self.saved.notch && !self.hidden_by_user {
             let height = (STRIP * win::scale(window)).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
@@ -183,7 +183,7 @@ fn state(island: Shared) -> PageState {
         keep_clear: island.saved.keep_clear,
         move_aside: island.saved.move_aside,
         power: island.saved.power,
-        auto_hide: island.saved.auto_hide,
+        auto_hide: island.saved.notch,
         startup: win::starts_with_windows(),
     }
 }
@@ -260,7 +260,7 @@ fn set_move_aside(island: Shared, aside: State<Aside>, on: bool) {
 #[tauri::command]
 fn set_auto_hide(window: WebviewWindow, island: Shared, on: bool) {
     let mut island = lock(&island);
-    island.saved.auto_hide = on;
+    island.saved.notch = on;
     if let Some(hwnd) = hwnd(&window) {
         island.layout(hwnd);
     }
@@ -600,7 +600,8 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             next = Instant::now() + near_tick;
         }
         // The island can change under a mouse that is still, so repeat now and then.
-        let changed = (p.x, p.y) != (last_sent.0, last_sent.1) || last_sent.2.elapsed() >= tick;
+        // While the panel is open the page only needs to know when the mouse has left it.
+        let changed = last_sent.2.elapsed() >= tick || (!is_open && (p.x, p.y) != (last_sent.0, last_sent.1));
         if inside && changed {
             last_sent = (p.x, p.y, Instant::now());
             let scale = win::scale(hwnd);

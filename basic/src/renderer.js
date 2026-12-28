@@ -20,6 +20,7 @@ function render() {
   $('bubble').classList.toggle('split', split);
   el.classList.toggle('split', split);
   document.body.classList.toggle('live', live);
+  document.body.classList.toggle('out', state === 'open' || state === 'message');
   $('panel').inert = !open;
   watchUsage();
 }
@@ -86,9 +87,12 @@ island.onToggle(() => {
   $('search').select();
 });
 
-// The island slides up and leaves a thin line when another window is right behind
-// it, so tabs can be seen, or always when that is chosen in Settings.
-const tuck = () => document.body.classList.toggle('tucked', covered || autoHide);
+// The island rests as a small notch at the top. When that is turned off in Settings,
+// it only does so while another window is right behind it, so tabs can be seen.
+const tuck = () => {
+  document.body.classList.toggle('tucked', covered || autoHide);
+  $('keep-clear-row').hidden = autoHide; // the notch needs no room
+};
 island.onCovered((value) => { covered = Boolean(value); tuck(); });
 
 /* ---------- Glass ---------- */
@@ -129,7 +133,7 @@ async function lookBehind(age = 0) {
 island.onDesktop?.(() => lookBehind());
 
 /* ---------- Slide left or right ---------- */
-$('bar').addEventListener('pointerdown', (e) => {
+for (const grip of [$('bar'), $('handle')]) grip.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   dragging = true;
   clearTimeout(hoverTimer);
@@ -157,6 +161,9 @@ function dock(row, grow, reach, room = Infinity) {
   let mouse = 0; // on the page
   let x = 0; // in the row, following the mouse
   let size = 0; // 0: all small, 1: fully swollen
+  let nextX = 0; // each follows a value that follows the real one, so it starts and stops softly
+  let nextSize = 0;
+  let rest;
   let inside = false;
   let frame = 0;
   let last = 0;
@@ -164,7 +171,10 @@ function dock(row, grow, reach, room = Infinity) {
 
   // Places are read once, because reading them between changes is slow.
   function look() {
-    items = [...row.children].map((item) => ({ item, left: item.offsetLeft, width: item.offsetWidth }));
+    items = [...row.children].map((item) => {
+      const tile = item.querySelector('.app');
+      return { item, art: tile ?? item, small: tile ? item.offsetWidth / tile.offsetWidth : 1, left: item.offsetLeft, width: item.offsetWidth };
+    });
     rowLeft = 0;
     for (let node = row; node; node = node.offsetParent) rowLeft += node.offsetLeft;
   }
@@ -173,25 +183,30 @@ function dock(row, grow, reach, room = Infinity) {
     const passed = last ? Math.min(40, time - last) : 16;
     last = time;
     const target = mouse - rowLeft + row.scrollLeft;
-    x = closer(x, target, passed, 24);
-    size = closer(size, inside ? 1 : 0, passed, 55);
-    const still = Math.abs(x - target) < 0.1 && Math.abs(size - (inside ? 1 : 0)) < 0.004;
-    if (still) size = inside ? 1 : 0;
+    const full = inside ? 1 : 0;
+    nextX = closer(nextX, target, passed, 22);
+    x = closer(x, nextX, passed, 22);
+    nextSize = closer(nextSize, full, passed, 45);
+    size = closer(size, nextSize, passed, 45);
+    const still = Math.abs(x - target) < 0.05 && Math.abs(size - full) < 0.002 && Math.abs(nextSize - full) < 0.002;
+    if (still) size = nextSize = full;
     const sizes = items.map(({ left, width }) => 1 + size * grow * Math.cos((Math.min(1, Math.abs(x - left - width / 2) / reach) * Math.PI) / 2) ** 2);
     // The spot under the mouse stays where it is.
     let shift = 0;
     items.forEach(({ left, width }, i) => { shift -= width * (sizes[i] - 1) * Math.min(1, Math.max(0, (x - left) / width)); });
     shift = Math.max(shift, -room);
-    items.forEach(({ item, width }, i) => {
-      item.style.transform = size ? `translateX(${shift.toFixed(2)}px) scale(${sizes[i].toFixed(4)})` : '';
+    items.forEach(({ art, small, width }, i) => {
+      art.style.transform = size ? `translateX(${shift.toFixed(3)}px) scale(${(sizes[i] * small).toFixed(5)})` : '';
       shift += width * (sizes[i] - 1);
     });
     frame = still ? 0 : requestAnimationFrame(step);
-    if (still) row.classList.remove('moving');
+    // Drawing them again takes a moment, so only do it once the mouse has clearly stopped.
+    if (still) rest = setTimeout(() => row.classList.remove('moving'), 400);
   }
 
   function go() {
     if (frame || document.documentElement.classList.contains('low')) return;
+    clearTimeout(rest);
     row.classList.add('moving');
     last = 0;
     frame = requestAnimationFrame(step);
@@ -201,7 +216,7 @@ function dock(row, grow, reach, room = Infinity) {
     mouse = e.clientX;
     if (!inside || items[0]?.item.parentNode !== row) {
       look();
-      if (!size) x = mouse - rowLeft + row.scrollLeft;
+      if (!size) x = nextX = mouse - rowLeft + row.scrollLeft;
     }
     inside = true;
     go();

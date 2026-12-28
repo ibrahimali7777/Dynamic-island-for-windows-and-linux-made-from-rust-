@@ -93,22 +93,38 @@ body {
 [data-state="open"] .skin { transition: transform .42s var(--spring), opacity .12s .04s; }
 [data-state="open"] [data-for="open"] { opacity: 1; transition: transform .42s var(--spring), opacity .08s; }
 
-/* Hidden at the top: the island slides away and leaves a thin line. */
+/* Hidden at the top: the island slides away and leaves a small notch. */
 #handle {
   position: absolute;
   top: 0;
   left: 50%;
-  width: 72px;
-  height: 6px;
-  margin-left: -36px;
+  width: 64px;
+  height: 10px;
+  margin-left: -32px;
+  background: radial-gradient(circle at 50% 4.5px, #34406b .8px, #0000 1.5px) #000; /* with a tiny camera */
+  border-radius: 0 0 6px 6px;
+  filter: drop-shadow(0 0 .5px #ffffff80); /* keeps it visible over dark windows */
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateY(-12px);
+  will-change: transform, opacity;
+  cursor: grab;
+  touch-action: none;
   pointer-events: none;
   transition: opacity .16s, transform .26s var(--quick);
 }
-#handle::before { content: ""; position: absolute; inset: 0 0 2px; border-radius: 0 0 4px 4px; background: #7d7d8c; box-shadow: 0 0 0 1px #ffffff66; }
-.tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .16s .12s, transform .26s .12s var(--quick); }
-body.live #handle::before { background: var(--accent); }
+/* The curves that join it to the edge of the screen. */
+#handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 -5px auto;
+  height: 5px;
+  background:
+    radial-gradient(circle at 0 100%, #0000 4.6px, #000 5.1px) left / 5px 5px no-repeat,
+    radial-gradient(circle at 100% 100%, #0000 4.6px, #000 5.1px) right / 5px 5px no-repeat;
+}
+.tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .1s .08s, transform .3s .08s var(--quick); }
+.tucked.out #handle { opacity: 0; transition: opacity .1s; } /* the island has come out of it */
+body.live #handle { background: radial-gradient(circle at 50% 4.5px, var(--accent) 1.6px, #0000 2.2px) #000; }
 .tucked #island:is([data-state="idle"], [data-state="live"]) { transform: translateY(-46px); transition: transform .26s var(--quick); }
 
 /* Glass: glass.js draws the desktop behind, bent at the edge, once per shape. */
@@ -134,6 +150,7 @@ body.live #handle::before { background: var(--accent); }
   touch-action: none;
 }
 #bar:active { cursor: grabbing; }
+#bar::before { content: ""; position: absolute; inset: -6px 0 auto; height: 6px; } /* reaches the edge of the screen, where the notch was */
 #bar > * { display: none; }
 [data-state="open"] #bar { height: 40px; }
 [data-state="message"] :is(#check, #message),
@@ -202,47 +219,54 @@ button:hover { background: var(--fill-hover); }
 
 #top { display: flex; align-items: center; justify-content: space-between; height: 27px; flex: none; }
 #top nav { position: relative; z-index: 2; display: flex; gap: 6px; margin-left: 2px; }
-#top nav button {
+#top nav button { position: relative; width: 23px; height: 23px; padding: 0; background: none; border-radius: 7px; }
+/* Drawn at its largest size and shown smaller, so it stays sharp and is never drawn
+   again while it swells. */
+.app {
   --a: #6db3ff; --b: #1f6feb;
-  position: relative;
-  width: 23px;
-  height: 23px;
-  padding: 3.5px;
-  border-radius: 7px;
-  background: linear-gradient(var(--a), var(--b));
-  box-shadow: inset 0 .5px #ffffff73, 0 1px 3px #0000004d;
-  color: #fff;
-}
-#top nav .icon { width: 16px; height: 16px; stroke-width: 1.7; }
-#top nav [data-tab="clipboard"] { --a: #ffc64b; --b: #f28a0c; }
-#top nav [data-tab="ai"] { --a: #ee8c6c; --b: #cf6242; }
-#top nav [data-tab="chat"] { --a: #5ddb7c; --b: #1fa84a; }
-#top nav [data-tab="folders"] { --a: #ff8fd8; --b: #dd3ba6; }
-#top nav [data-tab="settings"] { --a: #9a9aa4; --b: #55555e; }
-/* A dot marks the page that is open. */
-#top nav button::before { content: ""; position: absolute; left: 50%; bottom: -5px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: #fff; opacity: 0; transition: opacity .2s; }
-#top nav [aria-selected="true"]::before { opacity: 1; }
-/* The name, in a small bubble. */
-#top nav button::after {
-  content: attr(aria-label);
   position: absolute;
-  top: calc(100% + 6px);
+  top: 0;
+  left: 0;
+  width: 36px;
+  height: 36px;
+  padding: 5.5px;
+  border-radius: 11px;
+  background: linear-gradient(var(--a), var(--b));
+  box-shadow: inset 0 .8px #ffffff73, 0 1.5px 4.5px #0000004d;
+  color: #fff;
+  transform: scale(.6389);
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.app .icon { width: 25px; height: 25px; stroke-width: 1.7; }
+#top nav [data-tab="clipboard"] .app { --a: #ffc64b; --b: #f28a0c; }
+#top nav [data-tab="ai"] .app { --a: #ee8c6c; --b: #cf6242; }
+#top nav [data-tab="chat"] .app { --a: #5ddb7c; --b: #1fa84a; }
+#top nav [data-tab="folders"] .app { --a: #ff8fd8; --b: #dd3ba6; }
+#top nav [data-tab="settings"] .app { --a: #9a9aa4; --b: #55555e; }
+/* A dot marks the page that is open. */
+.app::before { content: ""; position: absolute; left: 50%; bottom: -8px; width: 4.6px; height: 4.6px; margin-left: -2.3px; border-radius: 50%; background: #fff; opacity: 0; transition: opacity .2s; }
+#top nav [aria-selected="true"] .app::before { opacity: 1; }
+/* The name, in a small bubble. */
+.app::after {
+  content: attr(data-name);
+  position: absolute;
+  top: calc(100% + 9px);
   left: 50%;
-  padding: 2px 7px;
-  border-radius: 7px;
+  padding: 3px 11px;
+  border-radius: 11px;
   background: #62626e;
-  box-shadow: 0 2px 8px #00000066;
-  font-size: 7.5px;
+  box-shadow: 0 3px 12px #00000066;
+  font-size: 11.7px;
   white-space: nowrap;
   opacity: 0;
-  transform: translate(-50%, -4px) scale(.8);
-  transition: opacity .12s, transform .25s var(--spring);
+  transform: translate(-50%, -6px) scale(.8);
+  transition: opacity .14s, transform .25s var(--spring);
   pointer-events: none;
 }
-#top nav button:is(:hover, :focus-visible)::after { opacity: 1; transform: translate(-50%, 0); }
-.low #top nav button::after { font-size: 11px; }
-.dock > * { transform-origin: 0 0; }
-.dock.moving > * { will-change: transform; }
+#top nav button:is(:hover, :focus-visible) .app::after { opacity: 1; transform: translate(-50%, 0); }
+.low .app::after { font-size: 17px; }
+.dock.moving > li { will-change: transform; }
 #folder-list.dock > * { transform-origin: 0 100%; }
 
 #battery { margin-left: auto; padding-right: 4px; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
