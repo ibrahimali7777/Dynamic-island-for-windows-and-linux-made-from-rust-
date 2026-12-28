@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="The island open on the Home page, showing a focus timer, folders and recently copied text" width="820">
+<img src="docs/banner.jpg" alt="The island open on the Home page, showing a focus timer, folders and recently copied text" width="820">
 
 # Dynamic Island for Windows
 
@@ -23,7 +23,7 @@
 
 | Clipboard | Folders | Timer |
 |---|---|---|
-| <img src="docs/clipboard.png" alt="Clipboard history with search"> | <img src="docs/folders.png" alt="Colourful folder shortcuts"> | <img src="docs/timer.png" alt="Focus timer"> |
+| <img src="docs/clipboard.jpg" alt="Clipboard history with search"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts"> | <img src="docs/timer.jpg" alt="Focus timer"> |
 
 ## Install
 
