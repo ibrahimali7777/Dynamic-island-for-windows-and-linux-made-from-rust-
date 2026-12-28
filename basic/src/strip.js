@@ -28,12 +28,21 @@ class Strip {
 
     win.hookWindowMessage(CALLBACK_MESSAGE, (wParam, lParam) => {
       const event = wParam.readUInt32LE();
-      if (event === ABN_POSCHANGED) onMoved();
-      if (event === ABN_FULLSCREENAPP) onFullscreen(lParam.readUInt32LE() !== 0);
+      const fullscreen = lParam.readUInt32LE() !== 0;
+      // Explorer may be waiting for this message to return. Calling it back from
+      // here could freeze both programs, so always answer later.
+      if (event === ABN_POSCHANGED) {
+        clearTimeout(this.moved);
+        this.moved = setTimeout(() => { if (this.active) onMoved(); }, 100);
+      }
+      if (event === ABN_FULLSCREENAPP) setImmediate(() => { if (this.active) onFullscreen(fullscreen); });
     });
     // Explorer forgets every strip when it restarts, and announces it this way.
     const register = koffi.load('user32.dll').func('uint32_t __stdcall RegisterWindowMessageW(str16 name)');
-    win.hookWindowMessage(register('TaskbarCreated'), () => { this.active = false; onShellRestart(); });
+    win.hookWindowMessage(register('TaskbarCreated'), () => {
+      this.active = false;
+      setTimeout(onShellRestart, 500);
+    });
   }
 
   data(rc = { left: 0, top: 0, right: 0, bottom: 0 }) {
@@ -46,18 +55,25 @@ class Strip {
     if (!this.active) {
       if (!Number(this.message(ABM_NEW, this.data()))) return top;
       this.active = true;
+      this.current = '';
     }
     const data = this.data({ left, top, right, bottom: top + height });
     this.message(ABM_QUERYPOS, data); // moves it below a taskbar docked at the top
     data.rc.bottom = data.rc.top + height;
-    this.message(ABM_SETPOS, data);
+    // Setting an unchanged position would only make every other bar move again.
+    const wanted = JSON.stringify(data.rc);
+    if (wanted !== this.current) {
+      this.message(ABM_SETPOS, data);
+      this.current = wanted;
+    }
     return data.rc.top;
   }
 
   release() {
     if (!this.active) return;
-    this.message(ABM_REMOVE, this.data());
     this.active = false;
+    clearTimeout(this.moved);
+    this.message(ABM_REMOVE, this.data());
   }
 }
 

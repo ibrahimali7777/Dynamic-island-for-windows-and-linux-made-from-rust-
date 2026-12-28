@@ -67,6 +67,7 @@ function layout() {
     stripTop = Math.round(top / scaleFactor);
   } else {
     strip.release();
+    hiddenByFullscreen = false; // Windows only reports this while a strip is held
   }
   place();
 }
