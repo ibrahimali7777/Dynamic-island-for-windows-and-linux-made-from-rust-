@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Dynamic Island</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="island" data-state="idle">
+    <header id="bar">
+      <span id="clock"></span>
+      <span id="message" role="status"></span>
+      <span id="live" hidden>
+        <svg class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="progress" cx="10" cy="10" r="8" pathLength="100"/></svg>
+        <span id="live-time"></span>
+      </span>
+    </header>
+
+    <div id="panel" inert>
+      <nav role="tablist">
+        <button role="tab" data-tab="clipboard" aria-selected="true">Clipboard</button>
+        <button role="tab" data-tab="note" aria-selected="false">Note</button>
+        <button role="tab" data-tab="timer" aria-selected="false">Timer</button>
+      </nav>
+
+      <section id="clipboard">
+        <input id="search" type="search" placeholder="Search copied text" aria-label="Search copied text" autocomplete="off" spellcheck="false">
+        <ul id="list"></ul>
+        <p id="empty" hidden></p>
+        <footer>
+          <button id="pause" aria-pressed="false">Pause</button>
+          <button id="clear">Clear unpinned</button>
+        </footer>
+      </section>
+
+      <section id="note" hidden>
+        <textarea id="note-text" placeholder="Write a quick note. It saves by itself." aria-label="Quick note"></textarea>
+      </section>
+
+      <section id="timer" hidden>
+        <output id="timer-time">25:00</output>
+        <div id="presets">
+          <button data-minutes="5">5 min</button>
+          <button data-minutes="15">15 min</button>
+          <button data-minutes="25" class="chosen">25 min</button>
+          <button data-minutes="50">50 min</button>
+        </div>
+        <div class="actions">
+          <button id="timer-reset">Reset</button>
+          <button id="timer-go">Start</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="bubble" aria-hidden="true">
+    <svg class="ring" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle class="progress" cx="10" cy="10" r="8" pathLength="100"/></svg>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

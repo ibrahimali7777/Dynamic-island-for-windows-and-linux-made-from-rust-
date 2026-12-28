@@ -1,0 +1,15 @@
+{
+  "name": "dynamic-island-basic",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Dynamic Island for the Windows desktop (HTML, CSS and JavaScript version)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/history.test.js",
+    "test:app": "node test/app.e2e.js"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

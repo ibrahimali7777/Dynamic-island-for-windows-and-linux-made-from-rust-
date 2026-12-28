@@ -1,0 +1,23 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = (channel) => (fn) => ipcRenderer.on(channel, () => fn());
+
+contextBridge.exposeInMainWorld('island', {
+  state: () => ipcRenderer.invoke('state'),
+  search: (query) => ipcRenderer.invoke('search', query),
+  copy: (id) => ipcRenderer.invoke('copy', id),
+  pin: (id) => ipcRenderer.invoke('pin', id),
+  remove: (id) => ipcRenderer.invoke('remove', id),
+  clear: () => ipcRenderer.invoke('clear'),
+  pause: (value) => ipcRenderer.invoke('pause', value),
+  saveNote: (text) => ipcRenderer.send('note', text),
+  setInteractive: (value) => ipcRenderer.send('interactive', value),
+  focus: () => ipcRenderer.send('focus'),
+  blur: () => ipcRenderer.send('blur'),
+  dragStart: () => ipcRenderer.send('drag-start'),
+  dragMove: () => ipcRenderer.send('drag-move'),
+  dragEnd: () => ipcRenderer.send('drag-end'),
+  onCopied: on('copied'),
+  onToggle: on('toggle'),
+  onCursorLeft: on('cursor-left'),
+});
