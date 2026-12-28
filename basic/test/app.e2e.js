@@ -168,6 +168,14 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   }));
   assert.ok(stops.length >= 4 && stops.at(-1) === 50, `the wheel glides: ${stops}`);
   await page.click('[data-power=low]'); await page.waitForSelector('html.low');
+  assert.equal(await page.evaluate(() => {
+    const island = document.getElementById('island');
+    const glass = island.classList.contains('lens');
+    island.classList.add('lens'); // as when it was made of glass before
+    const { backgroundColor } = getComputedStyle(document.querySelector('.skin[data-for="open"]'));
+    island.classList.toggle('lens', glass);
+    return backgroundColor;
+  }), 'rgb(0, 0, 0)', 'low-end mode is plain black');
   await page.click('[data-power=high]'); await page.waitForSelector('html:not(.low)');
   await page.click('[data-power=low]');
   // Another window right behind the island.

@@ -419,7 +419,7 @@ label.setting { cursor: pointer; }
   --spring: ease-out;
 }
 .low .glass { display: none; }
-.low .skin { box-shadow: inset 0 0 0 1px #ffffff24; }
+.low #island .skin { background: #000; box-shadow: inset 0 0 0 1px #ffffff24; }
 .low :is(#island, #bubble, #panel, #handle, .skin) { transition-duration: .16s !important; transition-delay: 0s !important; }
 .low :is(section, .working::before), .low .waiting p::before { animation: none !important; }
 
