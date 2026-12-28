@@ -7,10 +7,17 @@ const path = require('node:path');
 
 const shots = process.env.SHOTS;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'island-'));
+// A made-up Claude Code log, so nothing real is read.
+const project = path.join(data, 'claude', 'projects', 'shop');
+fs.mkdirSync(project, { recursive: true });
+fs.writeFileSync(path.join(project, 'one.jsonl'), [
+  { type: 'assistant', timestamp: new Date().toISOString(), cwd: '/work/shop', message: { id: 'a', stop_reason: 'tool_use', usage: { output_tokens: 128400 } } },
+  { type: 'ai-title', aiTitle: '<b>Add checkout</b>' },
+].map((l) => `${JSON.stringify(l)}\n`).join(''));
 const launch = () => _electron.launch({
   executablePath: require('electron'),
   args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(__dirname, '..')],
-  env: { ...process.env, ISLAND_DATA_DIR: data },
+  env: { ...process.env, ISLAND_DATA_DIR: data, CLAUDE_CONFIG_DIR: path.join(data, 'claude'), CODEX_HOME: path.join(data, 'codex') },
 });
 
 // Never hang: say which step froze.
@@ -108,6 +115,26 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await page.click('#timer-go'); await page.mouse.move(250, 290); await state('live'); await shot('9-live');
   await copy('split'); await page.waitForSelector('#bubble.split'); await shot('9-split');
 
+  at('usage, long copies and PC type');
+  await state('live');
+  await copy(`{ "app": "BubuOS", ${'"a": 1, '.repeat(100)} }`); await state('message');
+  await page.mouse.move(250, 20); await state('open');
+  await page.click('nav [data-tab=overview]'); await page.waitForTimeout(600);
+  const right = (id) => page.evaluate((i) => document.querySelector(i).getBoundingClientRect().right, id);
+  assert.ok((await right('#recent')) <= (await right('#panel')) - 10, 'long copies stay inside the panel');
+  await page.click('[data-tab=ai]');
+  await page.getByText('<b>Add checkout</b>').waitFor();
+  assert.equal(await page.textContent('#ai-five'), '128.4 k');
+  await page.click('[data-tab=settings]');
+  await page.click('[data-power=low]'); await page.waitForSelector('html.low #restart:not([hidden])');
+  await page.click('[data-power=high]'); await page.waitForSelector('html:not(.low)');
+  await page.click('[data-power=low]');
+  // Another window right behind the island.
+  await app.evaluate(({ BrowserWindow }) => { global.covered = setInterval(() => BrowserWindow.getAllWindows()[0].webContents.send('covered', true), 20); });
+  await page.mouse.move(250, 290); await state('live');
+  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 6);
+  await app.evaluate(() => clearInterval(global.covered));
+
   at('dragging');
   // Slide the island to the right, and check it stops at the screen edge.
   const left = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().x);
@@ -167,6 +194,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.ok(!kept.includes('https://example.com/report'), 'unpinned history is gone after a restart');
   assert.equal(await page.locator('#folder-list .name').first().textContent(), 'basic', 'added folders are kept');
   assert.equal(await page.inputValue('#note-text'), 'Call the client');
+  assert.ok(await page.waitForSelector('html.low #restart', { state: 'attached' }).then((r) => r.evaluate((n) => n.hidden)), 'low-end mode is used from the start');
   at('second close');
   await app.close();
   fs.rmSync(data, { recursive: true, force: true });

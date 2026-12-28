@@ -19,10 +19,12 @@
       <div id="top">
         <nav role="tablist" aria-label="Pages">
           <button role="tab" data-tab="overview" data-also="note timer" aria-label="Home" title="Home"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.2 10 3.8l6.5 5.4V16a.8.8 0 0 1-.8.8h-3.5v-4.4H7.800v4.400H4.300a.8.8 0 0 1-.8-.8z"/></svg></button>
-          <button role="tab" data-tab="clipboard" aria-label="Clipboard" title="Clipboard"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4.500h-2A1.200 1.200 0 0 0 4.300 5.700v10a1.200 1.200 0 0 0 1.200 1.200h9a1.200 1.200 0 0 0 1.200-1.200v-10a1.200 1.200 0 0 0-1.200-1.200h-2M7.500 3.200h5v2.800h-5zM7.500 10h5M7.500 13h3"/></svg></button>
-          <button role="tab" data-tab="folders" aria-label="Folders" title="Folders"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1.200 1.200 0 0 1 1.200-1.200h3.600l1.700 1.900h6.300A1.200 1.200 0 0 1 17 7.900v6.700a1.200 1.200 0 0 1-1.200 1.200H4.200A1.200 1.200 0 0 1 3 14.600z"/></svg></button>
+          <button role="tab" data-tab="clipboard" aria-label="Clipboard" title="Clipboard"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.500h-2A1.2 1.2 0 0 0 4.3 5.700v10a1.2 1.2 0 0 0 1.2 1.200h9a1.2 1.2 0 0 0 1.2-1.200v-10a1.2 1.2 0 0 0-1.2-1.200h-2M7.5 3.200h5v2.800h-5zM7.5 10h5M7.5 13h3"/></svg></button>
+          <button role="tab" data-tab="ai" aria-label="AI usage" title="AI usage"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l1.7 4.300L16 9l-4.3 1.700L10 15l-1.7-4.300L4 9l4.3-1.700zM15.5 13.500v3M14 15h3"/></svg></button>
+          <button role="tab" data-tab="folders" aria-label="Folders" title="Folders"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1.2 1.2 0 0 1 1.2-1.200h3.600l1.7 1.900h6.300A1.2 1.2 0 0 1 17 7.900v6.700a1.2 1.2 0 0 1-1.2 1.200H4.200A1.2 1.2 0 0 1 3 14.600z"/></svg></button>
         </nav>
         <span id="clock"></span>
+        <span id="battery" hidden></span>
         <button role="tab" data-tab="settings" aria-label="Settings" title="Settings"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.200h7M14 6.200h3M3 13.800h3M10 13.800h7M12 4.200a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 11.800a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button>
       </div>
 
@@ -43,6 +45,7 @@
           <span class="label">Last copied</span>
           <ul id="recent-list"></ul>
           <p id="recent-empty">Copy some text and it will appear here.</p>
+          <div id="media" role="group" aria-label="Music and video"><button data-media="previous" aria-label="Previous" title="Previous"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 5v10l-7-5zM5.5 5v10"/></svg></button><button data-media="play" aria-label="Play or pause" title="Play or pause"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 5v10l7-5zM13.5 5v10M16.5 5v10"/></svg></button><button data-media="next" aria-label="Next" title="Next"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5v10l7-5zM14.5 5v10"/></svg></button><button data-media="quieter" aria-label="Quieter" title="Quieter"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.500l3.5 3V5L6.5 8zM13 10h4"/></svg></button><button data-media="louder" aria-label="Louder" title="Louder"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.500l3.5 3V5L6.5 8zM13 10h4M15 8v4"/></svg></button></div>
         </div>
       </section>
 
@@ -53,6 +56,18 @@
         </div>
         <ul id="list"></ul>
         <p id="empty" hidden></p>
+      </section>
+
+      <section id="ai" hidden>
+        <div id="ai-tools" role="group" aria-label="AI tools"></div>
+        <ul id="ai-sessions"></ul>
+        <div id="ai-limits"></div>
+        <div id="ai-totals">
+          <span>5 h <b id="ai-five"></b></span>
+          <span>7 days <b id="ai-week"></b></span>
+          <span id="ai-hours" role="img"></span>
+        </div>
+        <p id="ai-empty" hidden></p>
       </section>
 
       <section id="folders" hidden>
@@ -86,8 +101,15 @@
         <label class="setting">Save what I copy<input type="checkbox" role="switch" id="recording"></label>
         <label class="setting">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
         <label class="setting">Move windows aside when it opens<input type="checkbox" role="switch" id="move-aside"></label>
+        <div class="setting">My PC is
+          <span id="power" role="group" aria-label="My PC is">
+            <button data-power="low" title="Uses the least memory, with a simple black look">Low-end</button>
+            <button data-power="high" title="Glass look and full animations">High-end</button>
+          </span>
+        </div>
         <div class="row">
           <button id="centre">Move to centre</button>
+          <button id="restart" hidden>Restart to save more memory</button>
           <button id="quit">Quit</button>
         </div>
       </section>

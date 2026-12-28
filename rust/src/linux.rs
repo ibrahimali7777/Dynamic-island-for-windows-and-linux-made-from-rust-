@@ -6,7 +6,7 @@
 use gtk::gdk::{self, prelude::*};
 use gtk::gio;
 use gtk::prelude::*;
-use island_core::{History, Preview, MAX_CHARS};
+use island_core::{History, Preview, Tool, Usage, MAX_CHARS};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
@@ -14,7 +14,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow};
 
@@ -35,11 +35,20 @@ struct Saved {
     keep_clear: bool,
     move_aside: bool,
     folders: Option<Vec<PathBuf>>,
+    power: Option<Power>, // None until chosen
+}
+
+/// How strong the user's PC is.
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Power {
+    Low,
+    High,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, folders: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, folders: None, power: None }
     }
 }
 
@@ -136,12 +145,13 @@ struct PageState {
     paused: bool,
     keep_clear: bool,
     move_aside: bool,
+    power: Option<Power>,
 }
 
 #[tauri::command]
 fn state(island: Shared) -> PageState {
     let island = lock(&island);
-    PageState { note: island.saved.note.clone(), paused: island.paused, keep_clear: island.saved.keep_clear, move_aside: island.saved.move_aside }
+    PageState { note: island.saved.note.clone(), paused: island.paused, keep_clear: island.saved.keep_clear, move_aside: island.saved.move_aside, power: island.saved.power }
 }
 
 #[tauri::command]
@@ -210,6 +220,20 @@ fn set_move_aside(window: WebviewWindow, island: Shared, on: bool) {
         island.reserve(&window);
     }
     island.save();
+}
+
+#[tauri::command]
+fn set_power(island: Shared, value: Power) {
+    let mut island = lock(&island);
+    island.saved.power = Some(value);
+    island.save();
+}
+
+/// Runs off the main thread, because a week of logs can take a moment.
+#[tauri::command(async)]
+fn usage(usage: State<Mutex<Usage>>) -> Vec<Tool> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+    usage.lock().unwrap_or_else(|e| e.into_inner()).read(now)
 }
 
 #[tauri::command]
@@ -413,6 +437,7 @@ fn setup(app: &mut tauri::App, socket: Option<UnixListener>) -> Result<(), Box<d
     // Measured before the island reserves anything itself.
     island.bar = monitor().map_or(0, |m| (m.workarea().y() - m.geometry().y()).max(0));
     app.manage(Mutex::new(island));
+    app.manage(Mutex::new(Usage::new(&app.path().home_dir()?)));
 
     let window = WebviewWindowBuilder::new(app, "island", WebviewUrl::default())
         .title("Dynamic Island")
@@ -483,7 +508,7 @@ pub fn run() {
     }
     let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            set_keep_clear, set_move_aside, panel_open, centre, quit, folders, add_folder, open_folder, remove_folder, set_shape,
+            set_keep_clear, set_move_aside, set_power, usage, panel_open, centre, quit, folders, add_folder, open_folder, remove_folder, set_shape,
             state, search, copy, pin, remove, clear, pause, save_note, focus, blur, drag_start, drag_move, drag_end
         ])
         .setup(move |app| setup(app, socket))

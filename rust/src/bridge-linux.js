@@ -6,6 +6,8 @@
   window.island = Object.freeze({
     ...window.island,
     setInteractive: () => {},
+    media: null,
+    restart: null,
     onCursor: (fn) => {
       let last = '';
       let gone = false;

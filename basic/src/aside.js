@@ -10,8 +10,11 @@ const GWL_EXSTYLE = -20;
 const WS_FRAME = 0x00c00000 | 0x00040000; // title bar or resizable edge
 const WS_EX_TOOLWINDOW = 0x80;
 const DWMWA_CLOAKED = 14;
-const SWP_QUIET = 0x4 | 0x10 | 0x4000; // keep order, do not activate, do not wait
+// Keep the order, do not activate, do not wait. Chrome and Edge refuse to be moved
+// while maximized if they are asked first, so the last one skips asking.
+const SWP_QUIET = 0x4 | 0x10 | 0x4000 | 0x400;
 
+const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 class Aside {
@@ -82,10 +85,15 @@ class Aside {
     }
   }
 
+  // True if another app's window reaches into this area.
+  covers(area) {
+    return this.supported && this.windows().some(({ rect }) => overlaps(rect, area));
+  }
+
   push() {
     const zone = this.zone();
     for (const { h, rect, max } of this.windows()) {
-      if (rect.left >= zone.right || rect.right <= zone.left || rect.top >= zone.bottom || rect.bottom <= zone.top) continue;
+      if (!overlaps(rect, zone)) continue;
       // A maximized window hangs over the edge a little, and keeps its bottom where it is.
       const edge = max ? Math.min(20, Math.max(0, zone.workTop - rect.top)) : 0;
       const top = zone.bottom - edge;

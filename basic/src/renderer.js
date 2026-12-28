@@ -17,6 +17,7 @@ function render() {
   $('message').textContent = message;
   $('bubble').classList.toggle('split', state === 'message' && live);
   $('panel').inert = !open;
+  watchUsage();
 }
 
 function setOpen(value) {
@@ -55,6 +56,10 @@ function enter() {
 
 island.onCursor((x, y) => {
   if (dragging) return;
+  if (open && x !== undefined && !document.documentElement.classList.contains('low')) {
+    el.style.setProperty('--x', `${Math.round(x - el.offsetLeft)}px`);
+    el.style.setProperty('--y', `${Math.round(y - el.offsetTop)}px`);
+  }
   const over = x !== undefined && Boolean(document.elementFromPoint(x, y)?.closest('#island'));
   if (over === hovering) return;
   hovering = over;
@@ -73,6 +78,9 @@ island.onToggle(() => {
   $('search').select();
 });
 
+// Another window is right behind the island: become a thin line, so its tabs can be seen.
+island.onCovered((covered) => el.classList.toggle('tucked', Boolean(covered)));
+
 /* ---------- Slide left or right ---------- */
 $('bar').addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
@@ -90,6 +98,7 @@ $('bar').addEventListener('lostpointercapture', () => {
 
 /* ---------- Tabs ---------- */
 const tabs = [...document.querySelectorAll('[role="tab"]')];
+let tabNow;
 const homePages = ['overview', 'note', 'timer'];
 function showTab(name) {
   for (const tab of tabs) {
@@ -97,6 +106,8 @@ function showTab(name) {
     $(tab.dataset.tab).hidden = tab.dataset.tab !== name;
   }
   $('chips').hidden = !homePages.includes(name);
+  tabNow = name;
+  watchUsage();
 }
 for (const tab of tabs) tab.addEventListener('click', () => showTab(tab.dataset.tab));
 $('to-folders').addEventListener('click', () => showTab('folders'));
@@ -162,7 +173,7 @@ async function refreshList() {
   $('empty').hidden = items.length > 0;
   $('empty').textContent = query.trim() ? 'Nothing matches your search.' : 'Copy some text and it will appear here.';
   // Ids do not follow time once something is copied again, so use the list's own order.
-  $('recent-list').replaceChildren(...all.slice(0, 4).map(copyRow));
+  $('recent-list').replaceChildren(...all.slice(0, 3).map(copyRow));
   $('recent-empty').hidden = all.length > 0;
 }
 
@@ -202,7 +213,119 @@ $('add-folder').addEventListener('click', async () => {
 });
 $('folder-list').addEventListener('wheel', (e) => { $('folder-list').scrollLeft += e.deltaY; }, { passive: true });
 
+/* ---------- AI usage ---------- */
+let usageTimer;
+let toolNow = '';
+let tools = [];
+
+const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} k` : String(n));
+const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const duration = (seconds) => {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return `${Math.floor(minutes / 1440)} days`;
+};
+
+function bar(percent) {
+  const track = make('span', 'track');
+  const fill = make('i', '');
+  fill.style.width = `${percent}%`;
+  track.append(fill);
+  return track;
+}
+
+function sessionRow(s) {
+  const row = make('li', s.working ? 'working' : '');
+  const words = make('div', 'words');
+  const parts = [s.project, duration(s.minutes * 60), `${short(s.tokens)} tokens`];
+  if (s.total) parts.push(`${s.done}/${s.total} steps`);
+  words.append(make('b', '', s.title), make('small', '', parts.filter(Boolean).join(' · ')));
+  if (s.total) words.append(bar((s.done / s.total) * 100));
+  const now = make('div', 'now');
+  now.append(make('span', '', s.working ? 'working' : 'waiting'));
+  if (!s.working) now.append(make('small', '', `${duration(s.ago)} ago`));
+  row.append(words, now);
+  return row;
+}
+
+function limitRow(l) {
+  const row = make('div', 'limit');
+  const span = l.minutes >= 1440 ? many(Math.round(l.minutes / 1440), 'day') : `${Math.round(l.minutes / 60)} h`;
+  const left = l.resets - Date.now() / 1000;
+  row.append(make('span', '', `${span} limit`), bar(l.percent),
+    make('span', '', `${Math.round(l.percent)}% used${left > 0 ? `, resets in ${duration(left)}` : ''}`));
+  return row;
+}
+
+function showUsage() {
+  const tool = tools.find((t) => t.name === toolNow) ?? tools[0];
+  for (const id of ['ai-tools', 'ai-sessions', 'ai-limits', 'ai-totals']) $(id).hidden = !tool;
+  $('ai-empty').hidden = Boolean(tool?.sessions.length);
+  $('ai-empty').textContent = tool ? 'No sessions in the last 24 hours.'
+    : 'Use Claude Code or Codex on this PC and its usage appears here.';
+  if (!tool) return;
+  $('ai-tools').replaceChildren(...tools.map((t) => {
+    const button = make('button', '', t.name);
+    button.setAttribute('aria-pressed', t === tool);
+    button.addEventListener('click', () => { toolNow = t.name; showUsage(); });
+    return button;
+  }), make('span', 'label', `${many(tool.sessions.length, 'session')} today`));
+  $('ai-sessions').replaceChildren(...tool.sessions.map(sessionRow));
+  $('ai-limits').replaceChildren(...tool.limits.map(limitRow));
+  $('ai-five').textContent = short(tool.five);
+  $('ai-week').textContent = short(tool.week);
+  const most = Math.max(1, ...tool.hours);
+  $('ai-hours').setAttribute('aria-label', 'Tokens in each of the last 24 hours');
+  $('ai-hours').replaceChildren(...tool.hours.map((n) => {
+    const column = make('i', '');
+    column.style.height = `${n ? Math.max(12, (n / most) * 100) : 5}%`;
+    return column;
+  }));
+}
+
+// The logs are only read while this page is on screen.
+function watchUsage() {
+  const wanted = open && tabNow === 'ai';
+  if (!wanted) { clearTimeout(usageTimer); usageTimer = 0; return; }
+  if (usageTimer) return;
+  usageTimer = -1;
+  readUsage();
+}
+async function readUsage() {
+  try { tools = await island.usage(); showUsage(); } catch (err) { console.warn(err); }
+  if (usageTimer) usageTimer = setTimeout(readUsage, 5000);
+}
+
+/* ---------- Music and battery ---------- */
+$('media').hidden = !island.media;
+for (const button of document.querySelectorAll('[data-media]')) {
+  button.addEventListener('click', () => island.media(button.dataset.media));
+}
+navigator.getBattery?.().then((battery) => {
+  const show = () => {
+    // A desktop PC without a battery reports a full one that is always charging.
+    $('battery').hidden = battery.charging && battery.level === 1 && battery.chargingTime === 0;
+    $('battery').textContent = `${Math.round(battery.level * 100)}%`;
+    $('battery').classList.toggle('charging', battery.charging);
+    $('battery').title = battery.charging ? 'Charging' : 'Battery';
+  };
+  show();
+  for (const change of ['levelchange', 'chargingchange', 'chargingtimechange']) battery.addEventListener(change, show);
+}).catch(() => {});
+
 /* ---------- Settings ---------- */
+let startedLow = false;
+function showPower(power) {
+  document.documentElement.classList.toggle('low', power === 'low');
+  for (const b of document.querySelectorAll('[data-power]')) b.setAttribute('aria-pressed', b.dataset.power === power);
+  $('restart').hidden = !island.restart || (power === 'low') === startedLow;
+  $('restart').textContent = power === 'low' ? 'Restart to save more memory' : 'Restart for smoother graphics';
+}
+for (const button of document.querySelectorAll('[data-power]')) {
+  button.addEventListener('click', () => { showPower(button.dataset.power); island.setPower(button.dataset.power); });
+}
+$('restart').addEventListener('click', () => { saveNote(); island.restart(); });
 $('recording').addEventListener('change', () => island.pause(!$('recording').checked));
 $('keep-clear').addEventListener('change', () => island.setKeepClear($('keep-clear').checked));
 $('move-aside').addEventListener('change', () => island.setMoveAside($('move-aside').checked));
@@ -294,6 +417,12 @@ island.state().then((state) => {
   $('recording').checked = !state.paused;
   $('keep-clear').checked = state.keepClear;
   $('move-aside').checked = state.moveAside;
+  startedLow = state.startedLow;
+  // Until something is chosen, a PC with little memory gets the light version.
+  const small = (navigator.deviceMemory ?? 8) <= 4 || navigator.hardwareConcurrency <= 2;
+  if (!state.power) island.setPower(small ? 'low' : 'high');
+  showPower(state.power ?? (small ? 'low' : 'high'));
+  setTimeout(() => { if (!open) island.panelOpen(false); }, 3000); // give back what starting needed
 });
 renderTimer();
 render();

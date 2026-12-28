@@ -15,6 +15,10 @@
     pause: (on) => call('pause', { on }),
     setKeepClear: (on) => call('set_keep_clear', { on }),
     setMoveAside: (on) => call('set_move_aside', { on }),
+    usage: () => call('usage'),
+    media: (name) => call('media', { name }),
+    setPower: (value) => call('set_power', { value }),
+    restart: () => call('restart'),
     panelOpen: (open) => call('panel_open', { open }),
     centre: () => call('centre'),
     quit: () => call('quit'),
@@ -32,5 +36,6 @@
     onCopied: on('copied'),
     onToggle: on('toggle'),
     onCursor: on('cursor'),
+    onCovered: on('covered'),
   });
 })();

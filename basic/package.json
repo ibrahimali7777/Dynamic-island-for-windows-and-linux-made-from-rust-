@@ -6,7 +6,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/history.test.js",
+    "test": "node --test test/history.test.js test/usage.test.js",
     "test:app": "node test/app.e2e.js",
     "build": "electron-builder --win nsis --x64 --publish never"
   },

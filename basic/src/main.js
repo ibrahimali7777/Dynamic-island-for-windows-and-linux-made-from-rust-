@@ -6,6 +6,8 @@ const { History } = require('./history');
 const store = require('./store');
 const { Strip } = require('./strip');
 const { Aside } = require('./aside');
+const { Usage } = require('./usage');
+const { media } = require('./media');
 const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
@@ -28,9 +30,21 @@ const PRIVATE_FORMATS = [
 // The island never needs the internet, so no address can be looked up at all.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
 app.commandLine.appendSwitch('disable-background-networking');
+// One helper program less, which saves memory.
+app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
 
 if (!app.isPackaged && process.env.ISLAND_DATA_DIR) app.setPath('userData', process.env.ISLAND_DATA_DIR);
 if (!app.requestSingleInstanceLock()) app.exit(0);
+
+// 'low' or 'high'. It is a file of its own because it is needed before the
+// encrypted settings can be opened.
+const powerFile = path.join(app.getPath('userData'), 'power.txt');
+let power = null;
+try { power = fs.readFileSync(powerFile, 'utf8').trim(); } catch { /* not chosen yet */ }
+if (power !== 'low' && power !== 'high') power = null;
+const startedLow = power === 'low';
+// Graphics card software takes a lot of memory, and this small window can do without.
+if (startedLow) app.disableHardwareAcceleration();
 
 let win;
 let tray;
@@ -48,6 +62,9 @@ let hiddenByFullscreen = false;
 let drag = null;
 let lastCursor = { at: 0 };
 let cursorInside = false;
+let panelOpen = false;
+let coverChecked = 0;
+const usage = new Usage();
 const timers = [];
 // Events can still arrive while quitting, after the window is gone.
 const alive = () => Boolean(win) && !win.isDestroyed();
@@ -145,8 +162,21 @@ function trackCursor() {
   setTimeout(trackCursor, near ? 10 : 50);
 }
 
+// The island makes itself tiny while another window is behind it, so tabs stay visible.
+function checkCover() {
+  if (panelOpen || Date.now() - coverChecked < 300) return;
+  coverChecked = Date.now();
+  const { scaleFactor } = screen.getPrimaryDisplay();
+  const b = win.getBounds();
+  const middle = b.x + b.width / 2;
+  const area = { left: middle - 54, right: middle + 54, top: b.y + 5, bottom: b.y + 28 };
+  for (const side in area) area[side] = Math.round(area[side] * scaleFactor);
+  win.webContents.send('covered', aside.covers(area));
+}
+
 function checkCursor() {
   if (drag || !win.isVisible()) return false;
+  checkCover();
   const p = screen.getCursorScreenPoint();
   const b = win.getBounds();
   const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
@@ -206,7 +236,15 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, power, startedLow }));
+  handle('usage', () => usage.read());
+  listen('media', (name) => media(name));
+  handle('power', (value) => {
+    if (value !== 'low' && value !== 'high') return;
+    power = value;
+    fs.writeFileSync(powerFile, power);
+  });
+  listen('restart', () => { app.relaunch(); app.quit(); });
   handle('search', (query) => history.search(String(query)));
   handle('copy', async (id) => {
     const item = history.get(id);
@@ -222,7 +260,7 @@ function handleMessages() {
   handle('pause', (on) => { paused = Boolean(on); });
   handle('keep-clear', (on) => { saved.keepClear = Boolean(on); layout(); save(); });
   handle('move-aside', (on) => { saved.moveAside = Boolean(on); aside.set(saved.moveAside); save(); });
-  listen('panel-open', (open) => aside.set(Boolean(open) && saved.moveAside));
+  listen('panel-open', (open) => { panelOpen = Boolean(open); aside.set(panelOpen && saved.moveAside); });
   handle('centre', () => { saved.position = 0.5; place(); save(); });
   handle('folders', () => saved.folders.map((f) => path.basename(f) || f));
   handle('add-folder', async () => {

@@ -27,9 +27,6 @@ windows = { version = "0.62", features = [
 tauri = { version = "2", features = [] }
 gtk = "0.19"
 
-[features]
-trial = []
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

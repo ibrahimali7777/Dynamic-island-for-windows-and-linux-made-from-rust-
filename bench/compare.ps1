@@ -11,7 +11,7 @@ public static class S {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   static IntPtr dc = GetDC(IntPtr.Zero);
-  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 40 && (c >> 8 & 255) < 40 && (c >> 16 & 255) < 40; }
+  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 95 && (c >> 8 & 255) < 95 && (c >> 16 & 255) < 95; }
 }
 '@
 $apps = @(
@@ -35,10 +35,10 @@ function Open($app) {
   WaitFor { [S]::Dark($mid - 50, 20) } 40 "$($app.Name) to appear"
   $shown = $t.Elapsed.TotalMilliseconds
   # The mouse is already waiting there, so the panel opens as soon as the app can react.
-  WaitFor { [S]::Dark($mid, 200) } 40 "$($app.Name) to react"
+  WaitFor { [S]::Dark($mid, 218) } 40 "$($app.Name) to react"
   $ready = $t.Elapsed.TotalMilliseconds
   [S]::SetCursorPos(5, 700) | Out-Null
-  WaitFor { -not [S]::Dark($mid, 200) } 10 'the panel to close'
+  WaitFor { -not [S]::Dark($mid, 218) } 10 'the panel to close'
   $shown, $ready
 }
 function Close-App($app) {
@@ -84,7 +84,7 @@ foreach ($round in 1..2) {
     Start-Sleep 15
     $a.Cpu += ((& $cpu) - $before) / 15000 * 100
     $a.Memory += (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
-    # This spot is black only while the island is stretched for "Copied"; its text ends before it.
+    # This spot is dark only while the island is stretched for "Copied"; its text ends before it.
     foreach ($i in 1..8) {
       Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
       $t = [Diagnostics.Stopwatch]::StartNew()

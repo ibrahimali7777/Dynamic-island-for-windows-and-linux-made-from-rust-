@@ -19,6 +19,19 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  // The top of the first visible window with this in its title.
+  public static int TopOfAny(string part) {
+    int top = -999;
+    EnumWindows((h, l) => {
+      var t = new System.Text.StringBuilder(300); GetWindowText(h, t, 300);
+      if (!IsWindowVisible(h) || !t.ToString().Contains(part)) return true;
+      R r; GetWindowRect(h, out r); top = r.T; return false;
+    }, IntPtr.Zero);
+    return top;
+  }
   public static int Top() { var r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); return r.T; }
 }
 '@
@@ -78,7 +91,7 @@ function TopOf($title) { $q = New-Object R; [W]::GetWindowRect([W]::FindWindow([
 $floatTop = TopOf 'FloatTest'; $maxTop = TopOf 'MaxTest'
 # A real browser, because its tabs are what must not be covered.
 Start-Process msedge -ArgumentList '--start-maximized', '--no-first-run', '--disable-features=msEdgeStartupBoost', 'about:blank'
-function EdgeTop { $e = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)[0]; if (-not $e) { return -999 }; $q = New-Object R; [W]::GetWindowRect($e.MainWindowHandle, [ref]$q) | Out-Null; $q.T }
+function EdgeTop { [W]::TopOfAny('about:blank') }
 Until { (EdgeTop) -gt -900 } 20 | Out-Null
 Start-Sleep 4
 $edgeTop = EdgeTop
@@ -96,7 +109,7 @@ Set-Clipboard 'Copied from another Windows app'
 Start-Sleep 1
 [W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
 [W]::SetCursorPos($mid, $before + 20) | Out-Null
-$opened = Until { (Light $mid 200) -lt 0.2 }
+$opened = Until { (Light $mid 218) -lt 0.5 }
 $aside = Until { (TopOf 'FloatTest') -ge 236 -and (TopOf 'MaxTest') -ge 236 }
 Start-Sleep -Milliseconds 700
 Shot 'windows-3-open'
@@ -115,7 +128,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 Check 'windows return to their places' ($floatTop -eq (TopOf 'FloatTest') -and $maxTop -eq (TopOf 'MaxTest')) "normal window at $(TopOf 'FloatTest'), maximized at $(TopOf 'MaxTest')"
 Stop-Process -Id $float.Id
 Start-Sleep 1
-Check 'moving away closes it' ((Light $mid 200) -gt 0.5) "brightness $(Light $mid 200)"
+Check 'moving away closes it' ((Light $mid 218) -gt 0.5) "brightness $(Light $mid 218)"
 
 $full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
 Start-Sleep 5
@@ -127,6 +140,49 @@ Stop-Process -Id $full.Id
 Start-Sleep 2
 Check 'comes back afterwards' ([W]::IsWindowVisible($island)) 'full-screen window closed'
 Stop-Process -Id $max.Id
+
+# A window that reaches under the island, like a browser with its tabs at the very top.
+$under = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'UnderTest', "`$f.BackColor = 'White'; `$f.FormBorderStyle = 'Sizable'; `$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 300), 0, 600, 400")
+Start-Sleep 5
+$tab = Light ($mid - 45) ($before + 24)
+Shot 'windows-6-tabs'
+Check 'shrinks to a line so tabs under it can be seen' ($tab -gt 0.7) "brightness where the island was: $tab"
+[W]::SetCursorPos($mid, $before + 2) | Out-Null
+$opened = Until { (TopOf 'UnderTest') -ge 236 } 3
+Check 'the line still opens it, and the window moves aside' ($opened -ge 0) "after $opened s"
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Sleep 2
+Stop-Process -Id $under.Id
+Start-Sleep 1
+
+function Family { # the app and the helper programs it started
+  $all = Get-CimInstance Win32_Process
+  $ids = @(Get-Process $name -ErrorAction SilentlyContinue).Id
+  do {
+    $count = $ids.Count
+    $ids = @($ids) + @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId)
+  } while ($ids.Count -gt $count)
+  $ids
+}
+function Memory { $ids = Family; [math]::Round((Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object IDProcess -in $ids | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB, 1) }
+function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+$high = Memory
+[W]::SetCursorPos($mid, $before + 20) | Out-Null
+Start-Sleep 1
+Click ($mid + 200) ($before + 27)
+Click ($mid + 100) ($before + 168)
+Shot 'windows-7-low-end'
+Click ($mid + 30) ($before + 202)
+[W]::SetCursorPos(5, 700) | Out-Null
+$again = Until { $app.HasExited -and [W]::IsWindowVisible([W]::FindWindow([NullString]::Value, 'Dynamic Island')) } 20
+Start-Sleep 8
+$island = [W]::FindWindow([NullString]::Value, 'Dynamic Island')
+$ids = Family
+$app = Get-Process -Id (@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in $ids -and $_.ParentProcessId -notin $ids })[0].ProcessId)
+$light = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in $ids -and $_.CommandLine -match '--disable-gpu(?!-)|--type=gpu-process.*swiftshader|--use-gl=disabled' }).Count
+Check 'low-end mode restarts the island' ($again -ge 0 -and [W]::Top() -ge $before + 36) "after $again s, work area starts at $([W]::Top()), $light helpers without graphics card"
+Write-Host "INFO  memory: high-end $high MB, low-end $(Memory) MB"
+Shot 'windows-8-low-end-resting'
 
 $all = Get-CimInstance Win32_Process
 $procs = @(Get-Process $name).Id

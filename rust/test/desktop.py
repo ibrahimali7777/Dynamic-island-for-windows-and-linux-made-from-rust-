@@ -172,7 +172,7 @@ w.show_all(); Gtk.main()
     y0 = pill["y"]
     shot("1-resting")
     check("island is in the centre, under the top bar", mid == 800 and y0 == before["y"], f"middle {mid}, top {y0}, bar ends at {before['y']}")
-    check("the pill is drawn", light("1-resting", mid - 40, y0 + 20) < 20 < light("1-resting", mid - 90, y0 + 20), "black pill, wallpaper beside it")
+    check("the pill is drawn", light("1-resting", mid - 40, y0 + 20) < 110 < light("1-resting", mid - 90, y0 + 20), "black pill, wallpaper beside it")
     top = window("MaxTest")["y"]
     check("maximized window starts below the island", top == y0 + 40, f"window top {top}, was {before['y']}")
 
@@ -180,7 +180,7 @@ w.show_all(); Gtk.main()
     # The app may only copy while it has the keyboard.
     time.sleep(0.6)
     shot("2-copied")
-    check("a copy in another app is noticed", light("2-copied", mid - 79, y0 + 20) < 20, "the pill grew")
+    check("a copy in another app is noticed", light("2-copied", mid - 79, y0 + 20) < 110, "the pill grew")
     time.sleep(2)
 
     normal = gtk_app("FloatTest")
@@ -189,7 +189,7 @@ w.show_all(); Gtk.main()
     move(mid, y0 + 20)
     time.sleep(1.5)
     shot("3-open")
-    check("the panel is drawn", light("3-open", mid - 215, y0 + 200) < 60, light("3-open", mid - 215, y0 + 200))
+    check("the panel is drawn", light("3-open", mid, y0 + 218) < 130, light("3-open", mid - 215, y0 + 200))
     top = window("MaxTest")["y"]
     check("maximized window moves aside when it opens", top >= y0 + 240, f"window top {top}")
     print("INFO  normal window:", float_before, "->", window("FloatTest"))

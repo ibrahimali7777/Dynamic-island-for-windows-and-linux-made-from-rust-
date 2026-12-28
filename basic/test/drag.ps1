@@ -17,7 +17,7 @@ public static class D {
 Start-Process (Resolve-Path $Setup) -ArgumentList '/S' -Wait
 [D]::SetCursorPos(5, 700) | Out-Null
 $p = Start-Process (Join-Path $env:LOCALAPPDATA $Exe) -PassThru
-Start-Sleep 14
+Start-Sleep 12
 $h = [D]::FindWindow([NullString]::Value, 'Dynamic Island')
 $bad = 0
 foreach ($i in 1..$Times) {

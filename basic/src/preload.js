@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('island', {
   pause: (value) => ipcRenderer.invoke('pause', value),
   setKeepClear: (value) => ipcRenderer.invoke('keep-clear', value),
   setMoveAside: (value) => ipcRenderer.invoke('move-aside', value),
+  usage: () => ipcRenderer.invoke('usage'),
+  media: (name) => ipcRenderer.send('media', name),
+  setPower: (value) => ipcRenderer.invoke('power', value),
+  restart: () => ipcRenderer.send('restart'),
   panelOpen: (value) => ipcRenderer.send('panel-open', value),
   centre: () => ipcRenderer.invoke('centre'),
   quit: () => ipcRenderer.send('quit'),
@@ -29,4 +33,5 @@ contextBridge.exposeInMainWorld('island', {
   onCopied: on('copied'),
   onToggle: on('toggle'),
   onCursor: on('cursor'),
+  onCovered: on('covered'),
 });

@@ -1,10 +1,10 @@
 use crate::win::{self, Event, Strip};
-use island_core::{History, Preview, MAX_CHARS};
+use island_core::{History, Preview, Tool, Usage, MAX_CHARS};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -36,11 +36,20 @@ struct Saved {
     keep_clear: bool,
     move_aside: bool,
     folders: Option<Vec<PathBuf>>,
+    power: Option<Power>, // None until chosen
+}
+
+/// How strong the user's PC is.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Power {
+    Low,
+    High,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, folders: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, folders: None, power: None }
     }
 }
 
@@ -49,6 +58,7 @@ struct Island {
     file: PathBuf,
     saved: Saved,
     history: History,
+    started_low: bool,
     paused: bool,
     own_copy: Option<String>,
     strip: Strip,
@@ -89,6 +99,7 @@ impl Island {
         Self {
             file,
             history: History::new(saved.pinned.clone()),
+            started_low: saved.power == Some(Power::Low),
             saved,
             paused: false,
             own_copy: None,
@@ -157,6 +168,9 @@ struct PageState {
     keep_clear: bool,
     #[serde(rename = "moveAside")]
     move_aside: bool,
+    power: Option<Power>,
+    #[serde(rename = "startedLow")]
+    started_low: bool,
 }
 
 /// The page asks for this first, so it is running and the quick-start pill can go.
@@ -164,7 +178,14 @@ struct PageState {
 fn state(island: Shared) -> PageState {
     win::end_splash();
     let island = lock(&island);
-    PageState { note: island.saved.note.clone(), paused: island.paused, keep_clear: island.saved.keep_clear, move_aside: island.saved.move_aside }
+    PageState {
+        note: island.saved.note.clone(),
+        paused: island.paused,
+        keep_clear: island.saved.keep_clear,
+        move_aside: island.saved.move_aside,
+        power: island.saved.power,
+        started_low: island.started_low,
+    }
 }
 
 #[tauri::command]
@@ -237,9 +258,37 @@ fn set_move_aside(island: Shared, on: bool) {
 }
 
 #[tauri::command]
+fn set_power(island: Shared, value: Power) {
+    let mut island = lock(&island);
+    island.saved.power = Some(value);
+    island.save();
+}
+
+/// Starts again, so the web engine gets the options for this kind of PC.
+#[tauri::command]
+fn restart(app: AppHandle, island: Shared) {
+    if win::start_again() {
+        quit(app, island);
+    }
+}
+
+/// Runs off the main thread, because a week of logs can take a moment.
+#[tauri::command(async)]
+fn usage(usage: State<Mutex<Usage>>) -> Vec<Tool> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+    usage.lock().unwrap_or_else(|e| e.into_inner()).read(now)
+}
+
+#[tauri::command]
+fn media(name: &str) {
+    win::press_media_key(name);
+}
+
+#[tauri::command]
 fn panel_open(window: WebviewWindow, island: Shared, open: bool) {
     use_little_memory(&window, !open);
     let island = lock(&island);
+    let _ = island.events.send(Event::Open(open));
     let _ = island.events.send(Event::Panel(open && island.saved.move_aside));
 }
 
@@ -352,10 +401,6 @@ fn drag_end(island: Shared) {
 
 /// Asks the web engine to give back memory while the island is closed.
 fn use_little_memory(window: &WebviewWindow, little: bool) {
-    #[cfg(feature = "trial")]
-    if std::env::var_os("ISLAND_NOLOW").is_some() {
-        return;
-    }
     let _ = window.with_webview(move |webview| {
         let level = if little { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
         // Older engines do not have this; then nothing changes.
@@ -399,7 +444,7 @@ fn on_event(app: &AppHandle, event: Event) {
             island.strip.forget();
             island.layout(hwnd);
         }
-        Event::Panel(_) => {} // handled by `watch`
+        Event::Panel(_) | Event::Open(_) => {} // handled by `watch`
         Event::Show => island.set_hidden(hwnd, false),
     }
 }
@@ -422,6 +467,7 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     // Looks often while the mouse is near, so a quick press is not missed.
     let near_tick = Duration::from_millis(10);
     const NEAR: i32 = 150;
+    const COVER_CHECK: Duration = Duration::from_millis(300);
     let mut last_sent = (0, 0, Instant::now());
     let mut next = Instant::now() + tick;
     let mut was_inside = false;
@@ -431,6 +477,8 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let mut aside = win::Aside::default();
     let (mut wanted, mut done) = (false, false);
     let mut settled_at: Option<Instant> = None;
+    let mut is_open = false;
+    let mut cover_at = Instant::now();
     let send = |event| {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || on_event(&handle, event));
@@ -440,6 +488,7 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok(Event::Clipboard) => read_at = Some(Instant::now() + CLIPBOARD_QUIET),
             Ok(Event::Panel(open)) => wanted = open,
+            Ok(Event::Open(open)) => is_open = open,
             Ok(event) => send(event),
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
@@ -465,6 +514,14 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             settled_at = Some(Instant::now() + SETTLE);
         }
         let Some(b) = win::bounds(hwnd) else { continue };
+        // The island makes itself tiny while another window is behind it, so tabs stay visible.
+        if !is_open && cover_at <= Instant::now() {
+            cover_at = Instant::now() + COVER_CHECK;
+            let px = |v: f64| (v * win::scale(hwnd)).round() as i32;
+            let middle = (b.left + b.right) / 2;
+            let area = RECT { left: middle - px(54.0), right: middle + px(54.0), top: b.top + px(5.0), bottom: b.top + px(28.0) };
+            let _ = window.emit("covered", (win::covers(area),));
+        }
         let p = win::cursor();
         let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
         if p.x >= b.left - NEAR && p.x < b.right + NEAR && p.y < b.bottom + NEAR {
@@ -508,14 +565,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking";
-
-fn trial() -> String {
-    #[cfg(feature = "trial")]
-    return std::env::var("ISLAND_ARGS").map(|a| format!(" {a}")).unwrap_or_default();
-    #[cfg(not(feature = "trial"))]
-    String::new()
-}
+const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking --enable-features=NetworkServiceInProcess2";
+/// Graphics card software takes a lot of memory, and this small window can do without.
+const LOW_BROWSER: &str = " --disable-gpu";
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let (sender, events) = channel();
@@ -527,7 +579,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         [paths.desktop_dir(), paths.document_dir(), paths.download_dir()].into_iter().flatten().collect()
     });
     win::start_splash(island.saved.position, WIDTH);
+    let low = island.started_low;
     app.manage(Mutex::new(island));
+    app.manage(Mutex::new(Usage::new(&app.path().home_dir()?)));
 
     let window = WebviewWindowBuilder::new(app, "island", WebviewUrl::default())
         .title("Dynamic Island")
@@ -544,7 +598,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .initialization_script(include_str!("bridge.js"))
         // The island never needs the internet, so no address can be looked up.
         // The first option is what Tauri normally passes.
-        .additional_browser_args(&(BROWSER.to_owned() + &trial()))
+        .additional_browser_args(&(BROWSER.to_owned() + if low { LOW_BROWSER } else { "" }))
         .on_navigation(|url| url.host_str() == Some("tauri.localhost"))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
@@ -565,7 +619,7 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            set_keep_clear, set_move_aside, panel_open, centre, quit, folders, add_folder, open_folder, remove_folder,
+            set_keep_clear, set_move_aside, set_power, restart, usage, media, panel_open, centre, quit, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end
         ])
         .on_window_event(|window, event| {

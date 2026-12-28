@@ -14,7 +14,7 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -29,6 +29,8 @@ pub enum Event {
     Show,
     /// The page opened or closed its panel.
     Panel(bool),
+    /// The panel is open, whether or not windows should move for it.
+    Open(bool),
 }
 
 const STRIP_MESSAGE: u32 = WM_APP + 0x51;
@@ -65,12 +67,49 @@ fn show_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("DynamicIslandRustShow")) }
 }
 
+/// Passed to a copy that takes over from this one.
+const AGAIN: &str = "--again";
+
+pub fn start_again() -> bool {
+    std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(AGAIN).spawn()).is_ok()
+}
+
+/// Presses the keyboard's media keys, which every music and video app understands.
+pub fn press_media_key(name: &str) {
+    let key = match name {
+        "previous" => VK_MEDIA_PREV_TRACK,
+        "play" => VK_MEDIA_PLAY_PAUSE,
+        "next" => VK_MEDIA_NEXT_TRACK,
+        "quieter" => VK_VOLUME_DOWN,
+        "louder" => VK_VOLUME_UP,
+        _ => return,
+    };
+    let press = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, dwFlags: KEYEVENTF_EXTENDEDKEY | flags, ..Default::default() } },
+    };
+    unsafe { SendInput(&[press(KEYBD_EVENT_FLAGS(0)), press(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32) };
+}
+
 /// Returns false, and asks the running copy to appear, if one is already open.
 pub fn first_copy() -> bool {
     unsafe {
         // The handle stays open on purpose: Windows closes it when the app ends.
-        let mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
-        if mutex.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
+        let mut mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
+        let mut running = mutex.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS;
+        // After "Restart", the old copy needs a moment to close.
+        for _ in 0..50 {
+            if !running || !std::env::args().any(|a| a == AGAIN) {
+                break;
+            }
+            if let Ok(old) = mutex {
+                let _ = CloseHandle(old);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
+            running = mutex.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS;
+        }
+        if running {
             let _ = PostMessageW(Some(HWND_BROADCAST), show_message(), WPARAM(0), LPARAM(0));
             return false;
         }
@@ -291,8 +330,19 @@ fn movable(h: HWND) -> bool {
 }
 
 fn put(h: HWND, r: RECT) {
-    let quiet = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    // Chrome and Edge refuse to be moved while maximized if they are asked first,
+    // so the last one skips asking.
+    let quiet = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
     let _ = unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, quiet) };
+}
+
+fn overlaps(a: RECT, b: RECT) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+/// True if another app's window reaches into this area.
+pub fn covers(area: RECT) -> bool {
+    ordinary_windows().into_iter().any(|(_, r)| overlaps(r, area))
 }
 
 struct Moved {
@@ -313,7 +363,7 @@ impl Aside {
         let mut work = RECT::default();
         let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut work).cast()), Default::default()) };
         for (window, from) in ordinary_windows() {
-            if from.left >= zone.right || from.right <= zone.left || from.top >= zone.bottom || from.bottom <= zone.top {
+            if !overlaps(from, zone) {
                 continue;
             }
             let maximized = unsafe { IsZoomed(window).as_bool() };

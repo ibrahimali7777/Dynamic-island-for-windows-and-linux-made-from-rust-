@@ -1,6 +1,9 @@
 //! Clipboard history: the same rules as `basic/src/history.js`, with no Windows code.
 
+mod usage;
+
 use serde::Serialize;
+pub use usage::{Tool, Usage};
 
 pub const MAX_ITEMS: usize = 100; // unpinned items kept
 pub const MAX_CHARS: usize = 1_000_000; // bigger copies are ignored
