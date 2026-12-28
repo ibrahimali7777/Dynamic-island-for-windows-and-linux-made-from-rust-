@@ -16,15 +16,20 @@ jobs:
       - shell: pwsh
         run: |
           gh run download 52302585795 -n windows-basic -D got
-          Add-Type 'using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; public static class E { public delegate bool F(IntPtr h, IntPtr l); public struct R { public int L,T,Rt,B; } [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr l); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h); [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c); public static List<string> All() { var o = new List<string>(); EnumWindows((h, l) => { if (IsWindowVisible(h)) { var c = new StringBuilder(99); var t = new StringBuilder(99); GetClassName(h, c, 99); GetWindowText(h, t, 99); R r; GetWindowRect(h, out r); o.Add(string.Format("{0} [{1}] {2},{3},{4},{5} max={6} style={7:x} ex={8:x} owner={9}", c, t, r.L, r.T, r.Rt, r.B, IsZoomed(h), GetWindowLong(h, -16), GetWindowLong(h, -20), GetWindow(h, 4))); } return true; }, IntPtr.Zero); return o; } }'
-          function Show($n) { [E]::All() | ? { $_ -match 'Chrome|Edge|Island' } | % { Write-Host "RESULT $n $_" } }
+          Add-Type 'using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; public static class E { public delegate bool F(IntPtr h, IntPtr l); public struct R { public int L,T,Rt,B; } [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr l); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h); [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); public static string At(IntPtr h) { R r; GetWindowRect(h, out r); return r.L + "," + r.T + "," + r.Rt + "," + r.B + (IsZoomed(h) ? " max" : ""); } public static IntPtr Big(string part) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { var t = new StringBuilder(199); GetWindowText(h, t, 199); if (IsWindowVisible(h) && t.ToString().Contains(part)) { f = h; return false; } return true; }, IntPtr.Zero); return f; } public static List<string> All() { var o = new List<string>(); EnumWindows((h, l) => { if (IsWindowVisible(h)) { var c = new StringBuilder(99); var t = new StringBuilder(99); GetClassName(h, c, 99); GetWindowText(h, t, 99); R r; GetWindowRect(h, out r); o.Add(string.Format("{0} [{1}] {2},{3},{4},{5} max={6} style={7:x} ex={8:x} owner={9}", c, t, r.L, r.T, r.Rt, r.B, IsZoomed(h), GetWindowLong(h, -16), GetWindowLong(h, -20), GetWindow(h, 4))); } return true; }, IntPtr.Zero); return o; } }'
           [E]::SetCursorPos(5, 700) | Out-Null
           Start-Process got/Dynamic-Island-Windows-Basic-Setup.exe -ArgumentList '/S' -Wait
           Start-Process "$env:LOCALAPPDATA\Programs\dynamic-island-basic\Dynamic Island.exe"
-          Start-Sleep 8
+          Start-Sleep 7
           Start-Process msedge -ArgumentList '--start-maximized', '--no-first-run', 'about:blank'
-          Start-Sleep 9; Show before
-          Add-Type -AssemblyName System.Windows.Forms
-          $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
-          [E]::SetCursorPos($mid, 20) | Out-Null; Start-Sleep 2; Show open
-          [E]::SetCursorPos(5, 700) | Out-Null; Start-Sleep 2; Show closed
+          Start-Process chrome -ArgumentList '--start-maximized', '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\c", 'about:blank'
+          Start-Sleep 9
+          foreach ($n in 'Edge', 'Google Chrome') {
+            $h = [E]::Big($n); Write-Host "RESULT $n $h at $([E]::At($h))"
+            # nozorder 4, noactivate 10, framechanged 20, async 4000, nosendchanging 400
+            foreach ($f in 0x4014, 0x4014, 0x14, 0x4034, 0x34, 0x414, 0x10) {
+              $ok = [E]::SetWindowPos($h, 0, -8, 238, 1040, 490, $f); Start-Sleep -Milliseconds 400; $a = [E]::At($h); Start-Sleep 1; $b = [E]::At($h)
+              [E]::SetWindowPos($h, 0, -8, 32, 1040, 696, $f) | Out-Null; Start-Sleep -Milliseconds 400
+              Write-Host ("RESULT {0} flags {1:x} ok={2}: {3} then {4}; back {5}" -f $n, $f, $ok, $a, $b, [E]::At($h))
+            }
+          }
