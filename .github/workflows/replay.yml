@@ -1,0 +1,40 @@
+name: Replay
+on:
+  push:
+    paths: ['.github/workflows/replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: setup, f: Dynamic-Island-Setup.exe, e: 'Programs\dynamic-island-basic\Dynamic Island.exe' }
+          - { n: setup-rust, f: Dynamic-Island-Rust-Setup.exe, e: 'Dynamic Island Rust\dynamic-island-rust.exe' }
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          gh run download 52289679318 -n ${{ matrix.n }} -D got
+          ./basic/test/drag.ps1 -Setup got/${{ matrix.f }} -Exe '${{ matrix.e }}' -Times 8
+  trace:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    defaults:
+      run: { shell: pwsh, working-directory: basic }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0
+      - run: |
+          (Get-Content test/app.e2e.js -Raw).Replace("  const before = await left();", "  await page.evaluate(() => { for (const t of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture']) window.addEventListener(t, (e) => console.log('EV', Math.round(performance.now()), t, e.target.id || e.target.className || e.target.tagName, e.clientX, e.clientY, e.isTrusted, document.getElementById('island').dataset.state), true); }); page.on('console', (m) => console.log(m.text()));`n  const before = await left();") | Set-Content test/trace.js
+          foreach ($i in 1..3) { Write-Host "TRY $i"; node test/trace.js }
+          exit 0
