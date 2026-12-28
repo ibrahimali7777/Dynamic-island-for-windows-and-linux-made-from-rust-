@@ -39,6 +39,13 @@ function Light($x, $y) {
   $i.GetPixel(0, 0).GetBrightness()
 }
 
+# Seconds until something is true, or -1 if it never happens.
+function Until([scriptblock]$ready, $limit = 6) {
+  $t = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (& $ready)) { if ($t.Elapsed.TotalSeconds -gt $limit) { return -1 }; Start-Sleep -Milliseconds 15 }
+  [math]::Round($t.Elapsed.TotalSeconds, 2)
+}
+
 $before = [W]::Top()
 Start-Process $Setup -ArgumentList '/S' -Wait
 $exe = Join-Path $env:LOCALAPPDATA $Exe
@@ -83,14 +90,16 @@ Set-Clipboard 'Copied from another Windows app'
 Start-Sleep 1
 [W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
 [W]::SetCursorPos($mid, $before + 22) | Out-Null
-Start-Sleep -Milliseconds 1500
+$opened = Until { (Light $mid 322) -lt 0.2 }
+$aside = Until { (TopOf 'FloatTest') -ge 330 -and (TopOf 'MaxTest') -ge 330 }
+Start-Sleep -Milliseconds 700
 Shot 'windows-3-open'
-Check 'pointing at it opens it' ((Light $mid 322) -lt 0.2) "brightness $(Light $mid 322)"
+Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "after $opened s"
 [W]::SetCursorPos($mid - 112, 73) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
 Shot 'windows-4-timer'
-Check 'windows move aside when it opens' ((TopOf 'FloatTest') -ge 330 -and (TopOf 'MaxTest') -ge 330) "normal window at $(TopOf 'FloatTest'), was $floatTop; maximized at $(TopOf 'MaxTest'), was $maxTop"
+Check 'windows move aside when it opens' ($aside -ge 0 -and $aside -lt 2 -and (TopOf 'FloatTest') -ge 330 -and (TopOf 'MaxTest') -ge 330) "after $aside s, normal window at $(TopOf 'FloatTest'), was $floatTop; maximized at $(TopOf 'MaxTest'), was $maxTop"
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 2
 Check 'windows return to their places' ($floatTop -eq (TopOf 'FloatTest') -and $maxTop -eq (TopOf 'MaxTest')) "normal window at $(TopOf 'FloatTest'), maximized at $(TopOf 'MaxTest')"

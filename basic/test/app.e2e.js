@@ -113,9 +113,13 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   const left = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().x);
   const drag = async (by) => {
     await page.mouse.move(340, 25); await state('open');
+    const from = await left();
     await page.mouse.down();
     await app.evaluate((_e, n) => { global.cursorShift = n; }, by);
-    await page.mouse.move(345, 25); await page.waitForTimeout(150);
+    await page.mouse.move(345, 25);
+    // Let go only once the app has caught up; it may be busy moving windows.
+    for (let i = 0; i < 40 && (await left()) === from; i++) { await page.mouse.move(345 + (i % 2), 25); await page.waitForTimeout(50); }
+    await page.waitForTimeout(150);
     await page.mouse.up();
     await app.evaluate(() => { global.cursorShift = 0; });
   };
