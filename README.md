@@ -2,11 +2,11 @@
 
 <img src="docs/banner.jpg" alt="The island open on the Home page, showing a focus timer, folders and recently copied text" width="820">
 
-# Dynamic Island for Windows and Fedora
+# Dynamic Island for Windows
 
 **Your copied text, folders, notes and a focus timer, one glance away at the top of your screen.**
 
-[**Download**](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Fedora](#fedora-linux) · [Build it yourself](#build-it-yourself)
+[**Download**](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Build it yourself](#build-it-yourself)
 
 </div>
 
@@ -17,7 +17,7 @@
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
 - **Windows make room.** Maximized windows start below the pill, and windows slide aside while the panel is open.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
-- **Private.** It makes no internet connections. Copied text stays in memory; pins, folders and your note are saved only on your computer: encrypted for your user on Windows, and in a file only you can read on Fedora.
+- **Private.** It makes no internet connections. Copied text stays in memory; pins, folders and your note are encrypted for your Windows user.
 
 <img src="docs/states.png" alt="The pill resting, showing Copied, and counting down" width="820">
 
@@ -27,29 +27,17 @@
 
 ## Which file do I need?
 
-All of them are on the [latest release](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) page.
+Both Windows files are on the [latest release](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) page.
 
 | Your computer | Download this | Size |
 |---|---|---|
 | **Windows** (recommended) | `Dynamic-Island-Windows-Rust-Setup.exe` | 1.6 MB |
 | **Windows**, basic version | `Dynamic-Island-Windows-Basic-Setup.exe` | 116 MB |
-| **Fedora Linux** | `Dynamic-Island-Fedora-Rust.rpm` | 2 MB |
+| **Fedora Linux** | Coming soon | |
 
 ### Windows
 
 Open the file you downloaded. The app has no paid signing certificate, so Windows may show a warning: choose **More info**, then **Run anyway**. It needs 64-bit Windows 10 or 11 and no administrator rights. Remove it any time from Windows Settings, under Apps.
-
-### Fedora Linux
-
-Open a terminal in your Downloads folder and run:
-
-```
-sudo dnf install ./Dynamic-Island-Fedora-Rust.rpm
-```
-
-Then start **Dynamic Island** from your apps. To remove it: `sudo dnf remove dynamic-island`.
-
-It is made for 64-bit Fedora Workstation 43 or newer with the standard GNOME desktop, and sits just below the top bar. Other desktops have not been tested.
 
 ## How to use it
 
@@ -57,16 +45,13 @@ It is made for 64-bit Fedora Workstation 43 or newer with the standard GNOME des
 |---|---|
 | Point at the pill | The panel opens |
 | Click a copied item | It is copied again; paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (Windows) | Opens or closes the panel |
-| Start the app again (Fedora) | Opens or closes the panel |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Opens or closes the panel |
 | Drag the pill | Slides it left or right |
 | Settings, top right | Pause saving, choose whether windows make room, centre it, or quit |
 
-On Fedora you can add your own shortcut: in Settings, open **Keyboard**, **View and Customise Shortcuts**, **Custom Shortcuts**, and use the command `dynamic-island`.
-
 ## Rust or Basic?
 
-The same app, built twice: first with HTML, CSS and JavaScript (Electron), then with everything behind the screen rewritten in Rust (Tauri). Measured on the same Windows machine (the Fedora version is always the Rust one):
+The same app, built twice: first with HTML, CSS and JavaScript (Electron), then with everything behind the screen rewritten in Rust (Tauri). Measured on the same Windows machine:
 
 | | Basic | Rust |
 |---|---|---|
