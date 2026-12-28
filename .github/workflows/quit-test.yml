@@ -1,0 +1,22 @@
+name: Quit test
+on:
+  push:
+    paths: ['.github/workflows/quit-test.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quit:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: { run: ['52279804311', '52277911288'] }
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          gh run download ${{ matrix.run }} -n setup -D got
+          ./basic/test/quit.ps1 -Setup got/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe' -Times 25
