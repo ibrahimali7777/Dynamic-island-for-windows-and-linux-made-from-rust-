@@ -20,7 +20,7 @@
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
 - **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, slide aside while the panel is open. If a window sits right under the pill, it slides up into a thin line so you can see your tabs. It can also stay hidden until you point at the top.
-- **For slow and fast PCs.** Choose **Low-end** in Settings for a plain look that needs less memory, or **High-end** for the glass look and full animations.
+- **For slow and fast PCs.** Choose **Low-end** in Settings for a plain black look with short, simple movements, or **High-end** for the glass look and full animations.
 - **Works in the background.** Closing it only hides it. Click its icon near the clock to bring it back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
 - **Private.** The app makes no internet connections itself. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text stays in memory; pins, folders and your note are encrypted for your Windows user.
@@ -65,17 +65,17 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 | | Basic | Rust |
 |---|---|---|
 | Installer | 116 MB | **1.6 MB** |
-| Installed | 361 MB | **4.7 MB** |
-| Pill appears | 0.38 s | **0.08 s** |
-| Ready to use | **0.52 s** | 0.76 s |
-| Ready to use, very first start | **1.3 s** | 7.5 s |
-| "Copied" shows after a copy | 0.21 s | **0.14 s** |
-| Searching 100 long items | 0.66 ms | **0.10 ms** |
-| Memory at rest, High-end | 64 MB | **50 MB** |
-| Memory at rest, Low-end | 61 MB | **48 MB** |
-| Processor at rest (one core) | **0.5%** | 1.1% |
+| Installed | 361 MB | **4.8 MB** |
+| Pill appears | 0.40 s | **0.08 s** |
+| Ready to use | **0.55 s** | 0.78 s |
+| Ready to use, very first start | **1.2 s** | 7.8 s |
+| "Copied" shows after a copy | 0.23 s | **0.14 s** |
+| Searching 100 long items | 0.59 ms | **0.10 ms** |
+| Memory soon after starting, High-end | 74 MB | **49 MB** |
+| Memory half a minute after use, Low-end | 69 MB | **22 MB** |
+| Processor at rest (one core) | **0.9%** | 1.3% |
 
-The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
+The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 
 ## Good to know
 
