@@ -75,7 +75,7 @@ body {
   pointer-events: none;
   transition: opacity .16s, transform .26s var(--quick);
 }
-#handle::before { content: ""; position: absolute; inset: 0 0 2px; border-radius: 0 0 4px 4px; background: #c9c9d6d9; box-shadow: 0 0 0 1px #0000004d; }
+#handle::before { content: ""; position: absolute; inset: 0 0 2px; border-radius: 0 0 4px 4px; background: #7d7d8c; box-shadow: 0 0 0 1px #ffffff66; }
 .tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .16s .12s, transform .26s .12s var(--quick); }
 .tucked:has(#island[data-state="live"]) #handle::before { background: var(--accent); }
 .tucked #island:is([data-state="idle"], [data-state="live"]) { transform: translateY(-46px); transition: width .2s, height .2s, border-radius .2s, transform .26s var(--quick); }
