@@ -59,16 +59,17 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 | | Basic | Rust |
 |---|---|---|
 | Installer | 116 MB | **1.6 MB** |
-| Installed | 361 MB | **4.6 MB** |
-| Pill appears | 0.58 s | **0.08 s** |
-| Ready to use | **0.69 s** | 1.06 s |
-| Ready to use, very first start | **1.2 s** | 7.3 s |
-| "Copied" shows after a copy | 0.24 s | **0.13 s** |
-| Searching 100 long items | 0.59 ms | **0.10 ms** |
-| Memory at rest | 67 MB | 67 MB |
-| Processor at rest (one core) | 0.4% | **0.2%** |
+| Installed | 361 MB | **4.7 MB** |
+| Pill appears | 0.38 s | **0.08 s** |
+| Ready to use | **0.52 s** | 0.76 s |
+| Ready to use, very first start | **1.3 s** | 7.5 s |
+| "Copied" shows after a copy | 0.21 s | **0.14 s** |
+| Searching 100 long items | 0.66 ms | **0.10 ms** |
+| Memory at rest, High-end | 64 MB | **50 MB** |
+| Memory at rest, Low-end | 61 MB | **48 MB** |
+| Processor at rest (one core) | **0.5%** | 1.1% |
 
-The test is in [`bench/`](bench).
+The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 
 ## Good to know
 
