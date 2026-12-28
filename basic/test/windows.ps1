@@ -82,7 +82,7 @@ $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 Start-Sleep -Milliseconds 1500
 Shot 'windows-3-open'
 Check 'pointing at it opens it' ((Light $mid 322) -lt 0.2) "brightness $(Light $mid 322)"
-[W]::SetCursorPos($mid - 114, 64) | Out-Null; Start-Sleep -Milliseconds 300
+[W]::SetCursorPos($mid - 112, 73) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
 Shot 'windows-4-timer'
