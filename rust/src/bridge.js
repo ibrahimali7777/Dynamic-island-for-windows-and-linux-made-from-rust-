@@ -23,6 +23,7 @@
     hide: () => call('set_hidden', { on: true }),
     show: () => call('set_hidden', { on: false }),
     glass: () => call('glass'),
+    rest: () => call('rest'),
     chatReady: () => call('chat_ready'),
     ask: (text, copied, fresh) => call('ask', { text, copied, fresh }),
     stopChat: () => call('stop_chat'),

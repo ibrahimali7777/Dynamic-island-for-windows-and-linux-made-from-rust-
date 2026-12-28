@@ -96,6 +96,13 @@ let lookedAt = -Infinity;
 let looking = false;
 const PANE = { idle: [108, 30, 15], live: [152, 30, 15], message: [168, 30, 15] };
 
+// Gives back the memory that starting or drawing needed, once nothing moves any more.
+let restTimer;
+function rest() {
+  clearTimeout(restTimer);
+  restTimer = setTimeout(() => { if (!open) island.rest?.(); }, 1500);
+}
+
 // Redraws the glass when its picture of the desktop is older than `age`.
 async function lookBehind(age = 0) {
   const low = document.documentElement.classList.contains('low');
@@ -116,6 +123,7 @@ async function lookBehind(age = 0) {
     console.warn('No glass:', err);
   } finally {
     looking = false;
+    rest();
   }
 }
 island.onDesktop?.(() => lookBehind());
@@ -696,5 +704,6 @@ renderTimer();
 render();
 measure();
 refresh();
+rest();
 tick();
 setInterval(tick, 250);

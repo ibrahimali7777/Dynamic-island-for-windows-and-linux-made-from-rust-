@@ -475,6 +475,14 @@ fn drag_end(island: Shared) {
     island.save();
 }
 
+/// The page has finished starting or drawing. Asking anew makes the web engine give back
+/// what it needed for that.
+#[tauri::command]
+fn rest(window: WebviewWindow) {
+    use_little_memory(&window, false);
+    use_little_memory(&window, true);
+}
+
 /// Asks the web engine to give back memory while the island is closed.
 fn use_little_memory(window: &WebviewWindow, little: bool) {
     let _ = window.with_webview(move |webview| {
@@ -693,7 +701,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_keep_clear, set_move_aside, set_power, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
-            set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude
+            set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest
         ])
         // Closing only hides it. "Quit" is in the menu of its icon near the clock.
         .on_window_event(|window, event| {
