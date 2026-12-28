@@ -44,12 +44,16 @@ $exe = Join-Path $env:LOCALAPPDATA $Exe
 $name = [IO.Path]::GetFileNameWithoutExtension($exe)
 Check 'installs without admin rights' (Test-Path $exe) $exe
 [W]::SetCursorPos(5, 700) | Out-Null
+$t = [Diagnostics.Stopwatch]::StartNew()
 Start-Process $exe
-Start-Sleep 6
+# Nothing else happens on the desktop meanwhile, so the app must manage alone.
+while ([W]::Top() -eq $before -and $t.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50 }
+$took = [math]::Round($t.Elapsed.TotalSeconds, 1)
+Start-Sleep 3
 $island = [W]::FindWindow([NullString]::Value, 'Dynamic Island')
 Check 'island is visible' ([W]::IsWindowVisible($island)) $island
 $top = [W]::Top()
-Check 'strip is reserved' ($top -ge $before + 40) "work area starts at $top, was $before"
+Check 'strip is reserved' ($top -ge $before + 40) "work area starts at $top, was $before, after $took s on the very first start"
 
 $form = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = '{0}'; {1}; [Windows.Forms.Application]::Run(`$f)"
 $max = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'MaxTest', '$f.WindowState = ''Maximized''')
