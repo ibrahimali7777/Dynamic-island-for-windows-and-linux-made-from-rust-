@@ -2,7 +2,8 @@
 //! It only takes token counts, session names, project folder names and limits from
 //! the logs those programs keep on this computer. Nothing is sent anywhere.
 
-use serde::Serialize;
+use crate::chat::FOLDER;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -15,16 +16,17 @@ const DAY: f64 = 24.0 * 3600.0;
 const WEEK: f64 = 7.0 * DAY;
 const MAX_SESSIONS: usize = 8;
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Limit {
-    minutes: f64,
-    percent: f64,
-    resets: f64,
+    pub minutes: f64,
+    pub percent: f64,
+    pub resets: f64,
 }
 
 #[derive(Serialize, Debug)]
 pub struct Session {
     title: String,
+    activity: String,
     project: String,
     minutes: i64,
     tokens: i64,
@@ -49,6 +51,8 @@ struct Log {
     offset: u64,
     buckets: HashMap<i64, i64>,
     title: String,
+    first: String,
+    activity: String,
     project: String,
     start: f64,
     last: f64,
@@ -90,6 +94,25 @@ fn seconds(v: &Value) -> f64 {
     (days * 86_400 + h * 3600 + min * 60 + s) as f64 + fraction
 }
 
+/// The start of the first question, for sessions without a name of their own.
+fn first_words(content: &Value) -> String {
+    let parts = content.as_array().into_iter().flatten();
+    let whole = content.as_str().or_else(|| parts.filter(|p| p["type"] == "text").find_map(|p| p["text"].as_str())).unwrap_or("");
+    let line = whole.trim().lines().next().unwrap_or("").trim();
+    // Text like this was written by a program, not by a person.
+    if line.starts_with('<') { String::new() } else { line.chars().take(80).collect() }
+}
+
+/// What it is doing now, such as "Bash · Run the tests".
+fn activity(tool: &Value, name: &str) -> String {
+    let input = &tool["input"];
+    let file = text(&input["file_path"]).rsplit(['/', '\\']).next().unwrap_or("");
+    let about = [text(&input["description"]), file, text(&input["command"]), text(&input["pattern"])];
+    let about = about.into_iter().find(|v| !v.is_empty()).unwrap_or("");
+    let about: String = about.lines().next().unwrap_or("").chars().take(60).collect();
+    if about.is_empty() { name.to_owned() } else { format!("{name} · {about}") }
+}
+
 impl Log {
     fn count(&mut self, time: f64, tokens: i64) {
         *self.buckets.entry((time / BUCKET as f64).floor() as i64).or_default() += tokens;
@@ -115,6 +138,9 @@ impl Log {
             self.project = name;
         }
         if kind != "assistant" {
+            if self.first.is_empty() && d["isMeta"] != true {
+                self.first = first_words(&message["content"]);
+            }
             return;
         }
         let u = &message["usage"];
@@ -129,6 +155,9 @@ impl Log {
             self.last_tokens = tokens;
         }
         for part in message["content"].as_array().into_iter().flatten() {
+            if let Some(name) = part["name"].as_str().filter(|_| part["type"] == "tool_use") {
+                self.activity = activity(part, name);
+            }
             if part["type"] == "tool_use" && part["name"] == "TodoWrite" {
                 if let Some(todos) = part["input"]["todos"].as_array() {
                     self.total = todos.len();
@@ -236,20 +265,25 @@ struct Source {
     logs: HashMap<PathBuf, Log>,
 }
 
-pub struct Usage(Vec<Source>);
+pub struct Usage {
+    sources: Vec<Source>,
+    /// Claude Code's logs do not hold them; its answers do.
+    pub claude_limits: Vec<Limit>,
+}
 
 impl Usage {
     pub fn new(home: &Path) -> Self {
         let place = |variable: &str, name: &str| std::env::var_os(variable).filter(|v| !v.is_empty()).map_or_else(|| home.join(name), PathBuf::from);
-        Self(vec![
+        let sources = vec![
             Source { name: "Claude Code", folder: place("CLAUDE_CONFIG_DIR", ".claude").join("projects"), read: Log::read_claude, logs: HashMap::new() },
             Source { name: "Codex", folder: place("CODEX_HOME", ".codex").join("sessions"), read: Log::read_codex, logs: HashMap::new() },
-        ])
+        ];
+        Self { sources, claude_limits: vec![] }
     }
 
     pub fn read(&mut self, now: f64) -> Vec<Tool> {
         let mut result = vec![];
-        for source in &mut self.0 {
+        for source in &mut self.sources {
             let mut files = vec![];
             find_logs(&source.folder, 3, now - WEEK, &mut files);
             source.logs.retain(|file, _| files.iter().any(|(f, _)| f == file));
@@ -258,15 +292,16 @@ impl Usage {
                 let _ = source.logs.entry(file.clone()).or_default().read_new(file, *size, source.read);
             }
             if !files.is_empty() {
-                result.push(report(source, now));
+                let known = if source.name == "Claude Code" { self.claude_limits.clone() } else { vec![] };
+                result.push(report(source, now, known));
             }
         }
         result
     }
 }
 
-fn report(source: &Source, now: f64) -> Tool {
-    let mut tool = Tool { name: source.name, five: 0, week: 0, hours: [0; 24], sessions: vec![], limits: vec![] };
+fn report(source: &Source, now: f64, limits: Vec<Limit>) -> Tool {
+    let mut tool = Tool { name: source.name, five: 0, week: 0, hours: [0; 24], sessions: vec![], limits };
     let mut limits_time = 0.0;
     for (file, log) in &source.logs {
         for (key, n) in &log.buckets {
@@ -289,10 +324,14 @@ fn report(source: &Source, now: f64) -> Tool {
         if log.last == 0.0 || now - log.last > DAY || file.iter().any(|part| part == "subagents") {
             continue;
         }
+        if log.project == FOLDER {
+            continue; // the island's own chat
+        }
         let ago = (now - log.last).max(0.0);
-        let title = [log.title.as_str(), &log.project, source.name].into_iter().find(|t| !t.is_empty()).unwrap_or("");
+        let title = [log.title.as_str(), &log.first, &log.project, source.name].into_iter().find(|t| !t.is_empty()).unwrap_or("");
         tool.sessions.push(Session {
             title: title.to_owned(),
+            activity: log.activity.clone(),
             project: log.project.clone(),
             minutes: ((log.last - log.start) / 60.0) as i64,
             tokens: log.buckets.values().sum(),

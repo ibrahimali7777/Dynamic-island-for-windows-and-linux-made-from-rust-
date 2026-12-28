@@ -1,8 +1,11 @@
 // Moves other windows out of the open panel's way, and puts them back afterwards.
 // It moves only those windows. Changing the reserved strip instead would make
-// Windows rearrange the whole desktop, icons included, every time.
+// Windows rearrange the whole desktop, icons included, every time. The windows
+// glide and keep their size, so the apps have nothing to redraw.
 
-const SETTLE_MS = 250; // time other apps need to finish moving
+const GLIDE_MS = 240;
+const STEP_MS = 8;
+const SETTLE_MS = 300; // time other apps need to finish moving
 const GW_HWNDNEXT = 2;
 const GW_OWNER = 4;
 const GWL_STYLE = -16;
@@ -10,20 +13,19 @@ const GWL_EXSTYLE = -20;
 const WS_FRAME = 0x00c00000 | 0x00040000; // title bar or resizable edge
 const WS_EX_TOOLWINDOW = 0x80;
 const DWMWA_CLOAKED = 14;
-// Keep the order, do not activate, do not wait. Chrome and Edge refuse to be moved
+// Keep the size and order, do not activate, do not wait. Chrome and Edge refuse to be moved
 // while maximized if they are asked first, so the last one skips asking.
-const SWP_QUIET = 0x4 | 0x10 | 0x4000 | 0x400;
+const SWP_QUIET = 0x1 | 0x4 | 0x10 | 0x4000 | 0x400;
 
 const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 class Aside {
   // `zone()` is the open panel in real pixels, and where maximized windows normally start.
   constructor(zone) {
     this.zone = zone;
-    this.wanted = false;
-    this.done = false;
-    this.moved = [];
+    this.open = false;
+    this.moved = []; // { h, x, from, to, max }
+    this.progress = 0; // 0: every window is in its own place, 1: all are out of the way
     this.supported = process.platform === 'win32';
     if (!this.supported) return;
     const koffi = require('koffi');
@@ -64,51 +66,58 @@ class Aside {
     return found;
   }
 
-  place(h, r) {
-    this.setPos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_QUIET);
-  }
-
-  // Works one change at a time, so quick opening and closing cannot mix up positions.
-  async set(open) {
-    this.wanted = open;
-    if (!this.supported || this.busy) return;
-    this.busy = true;
-    try {
-      while (this.done !== this.wanted) {
-        this.done = this.wanted;
-        if (this.done) this.push();
-        else this.putBack();
-        await sleep(SETTLE_MS);
-      }
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  // True if another app's window reaches into this area.
+  // True if another app's window reaches into this area. Nothing is known while
+  // windows are out of the way, because they will come back.
   covers(area) {
-    return this.supported && this.windows().some(({ rect }) => overlaps(rect, area));
+    if (!this.supported || this.open || this.moved.length) return null;
+    return this.windows().some(({ rect }) => overlaps(rect, area));
   }
 
-  push() {
+  set(open) {
+    if (!this.supported || this.open === open) return;
+    this.open = open;
+    if (open && !this.moved.length) this.collect();
+    // Leave alone any window that was moved, closed or minimized since.
+    if (!open && this.progress === 1 && performance.now() - this.last > SETTLE_MS) this.moved = this.moved.filter((m) => this.usable(m) && this.rect(m.h).top === m.to && this.rect(m.h).left === m.x);
+    if (!this.timer) { this.last = performance.now(); this.step(); }
+  }
+
+  collect() {
     const zone = this.zone();
     for (const { h, rect, max } of this.windows()) {
       if (!overlaps(rect, zone)) continue;
-      // A maximized window hangs over the edge a little, and keeps its bottom where it is.
+      // A maximized window hangs over the edge a little.
       const edge = max ? Math.min(20, Math.max(0, zone.workTop - rect.top)) : 0;
-      const top = zone.bottom - edge;
-      const now = { ...rect, top, bottom: max ? rect.bottom : rect.bottom + top - rect.top };
-      this.place(h, now);
-      this.moved.push({ h, rect, now, max });
+      this.moved.push({ h, x: rect.left, from: rect.top, to: zone.bottom - edge, max });
     }
   }
 
-  // Leaves alone any window the user has moved since.
+  usable({ h, max }) {
+    return this.rect(h) && !this.minimized(h) && Boolean(this.maximized(h)) === max;
+  }
+
+  // One small step of the glide. Changing direction half-way simply turns it round.
+  step() {
+    const now = performance.now();
+    const change = (now - this.last) / GLIDE_MS;
+    this.last = now;
+    this.progress = Math.min(1, Math.max(0, this.progress + (this.open ? change : -change)));
+    const eased = this.progress * this.progress * (3 - 2 * this.progress);
+    for (const m of this.moved) if (this.usable(m)) this.place(m.h, m.x, Math.round(m.from + (m.to - m.from) * eased));
+    if (this.progress === (this.open ? 1 : 0)) {
+      this.timer = null;
+      if (!this.open) this.moved = [];
+    } else this.timer = setTimeout(() => this.step(), STEP_MS);
+  }
+
+  place(h, x, y) {
+    this.setPos(h, 0, x, y, 0, 0, SWP_QUIET);
+  }
+
+  // At once, for when the app closes.
   putBack() {
-    for (const { h, rect, now, max } of this.moved) {
-      const at = this.rect(h);
-      if (at && !this.minimized(h) && Boolean(this.maximized(h)) === max && at.left === now.left && at.top === now.top) this.place(h, rect);
-    }
+    clearTimeout(this.timer);
+    for (const m of this.moved) if (this.usable(m)) this.place(m.h, m.x, m.from);
     this.moved = [];
   }
 }

@@ -161,6 +161,39 @@
      "type": "task_complete"
     }
    }
+  ],
+  ".claude/projects/C--work-two/two.jsonl": [
+   {
+    "type": "user",
+    "isMeta": true,
+    "timestamp": "2026-06-10T10:00:00Z",
+    "message": {
+     "content": "Not this"
+    }
+   },
+   {
+    "type": "user",
+    "timestamp": "2026-06-10T10:00:01Z",
+    "cwd": "C:\\work\\two",
+    "message": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Make a logo\nplease"
+      }
+     ]
+    }
+   }
+  ],
+  ".claude/projects/chat/three.jsonl": [
+   {
+    "type": "user",
+    "timestamp": "2026-06-10T10:00:01Z",
+    "cwd": "C:\\x\\Dynamic Island Chat",
+    "message": {
+     "content": "hidden"
+    }
+   }
   ]
  },
  "first": [
@@ -203,7 +236,19 @@
      "ago": 61,
      "working": true,
      "done": 1,
-     "total": 3
+     "total": 3,
+     "activity": "TodoWrite"
+    },
+    {
+     "title": "Make a logo",
+     "activity": "",
+     "project": "two",
+     "minutes": 0,
+     "tokens": 0,
+     "ago": 7199,
+     "working": false,
+     "done": 0,
+     "total": 0
     }
    ],
    "limits": []
@@ -247,7 +292,8 @@
      "ago": 3480,
      "working": false,
      "done": 0,
-     "total": 0
+     "total": 0,
+     "activity": ""
     }
    ],
    "limits": [
@@ -279,7 +325,16 @@
       "output_tokens": 13
      },
      "stop_reason": "end_turn",
-     "content": []
+     "content": [
+      {
+       "type": "tool_use",
+       "name": "Bash",
+       "input": {
+        "command": "npm test",
+        "description": "Run the tests"
+       }
+      }
+     ]
     }
    }
   ]
@@ -323,7 +378,19 @@
     "ago": 30,
     "working": false,
     "done": 1,
-    "total": 3
+    "total": 3,
+    "activity": "Bash · Run the tests"
+   },
+   {
+    "title": "Make a logo",
+    "activity": "",
+    "project": "two",
+    "minutes": 0,
+    "tokens": 0,
+    "ago": 7199,
+    "working": false,
+    "done": 0,
+    "total": 0
    }
   ],
   "limits": []

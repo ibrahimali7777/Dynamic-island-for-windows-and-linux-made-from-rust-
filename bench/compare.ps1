@@ -1,18 +1,18 @@
 # Installs both versions on the same Windows machine and measures them the same way,
 # by watching the actual screen. Expects the installers in ./got.
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class S {
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
   [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SystemParametersInfoW")] public static extern bool SetWallpaper(uint a, uint b, string f, uint c);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   static IntPtr dc = GetDC(IntPtr.Zero);
-  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 95 && (c >> 8 & 255) < 95 && (c >> 16 & 255) < 95; }
+  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 130 && (c >> 8 & 255) < 130 && (c >> 16 & 255) < 130; }
 }
 '@
 $apps = @(
@@ -22,6 +22,13 @@ $apps = @(
 $mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 [S]::SetCursorPos(5, 700) | Out-Null
 (New-Object -ComObject Shell.Application).MinimizeAll()
+# A light wallpaper, so the island is easy to see on it.
+$wall = Join-Path $env:TEMP 'wall.bmp'
+$i = New-Object Drawing.Bitmap 1920, 1080
+[Drawing.Graphics]::FromImage($i).Clear([Drawing.Color]::FromArgb(225, 225, 225))
+$i.Save($wall, [Drawing.Imaging.ImageFormat]::Bmp)
+[S]::SetWallpaper(20, 0, $wall, 3) | Out-Null
+Start-Sleep 2
 
 function Median($v) { $s = @($v | Sort-Object); $s[[int][math]::Floor($s.Count / 2)] }
 function WaitFor([scriptblock]$ready, $seconds, $what) {
@@ -43,7 +50,7 @@ function Open($app) {
   $shown, $ready
 }
 function Close-App($app) {
-  [S]::PostMessage([S]::FindWindow([NullString]::Value, 'Dynamic Island'), 0x10, 0, 0) | Out-Null
+  Start-Process (Join-Path $app.Folder $app.Exe) -ArgumentList '--quit' -Wait
   if (-not $app.Process.WaitForExit(10000)) { throw "$($app.Name) did not quit" }
   WaitFor { -not [S]::Dark($mid - 50, 20) } 10 'the island to disappear'
   Start-Sleep 2
@@ -105,14 +112,10 @@ foreach ($a in $apps) {
   Open $a | Out-Null
   [S]::SetCursorPos($mid, 20) | Out-Null
   Start-Sleep 1
-  Click ($mid + 200) 27
-  Click ($mid + 100) 168
-  Click ($mid + 30) 202
+  Click ($mid - 57) 27
+  Click ($mid + 100) 62
   [S]::SetCursorPos(5, 700) | Out-Null
-  if (-not $a.Process.WaitForExit(10000)) { throw "$($a.Name) did not restart" }
   Start-Sleep 28
-  $running = @(Get-CimInstance Win32_Process -Filter "Name='$($a.Exe)'")
-  $a.Process = Get-Process -Id (@($running | Where-Object { $_.ParentProcessId -notin $running.ProcessId })[0].ProcessId)
   $ids = Family $a.Process.Id
   $parts = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids
   $a.Low = ($parts | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB

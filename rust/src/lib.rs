@@ -1,9 +1,11 @@
 //! Clipboard history: the same rules as `basic/src/history.js`, with no Windows code.
 
+mod chat;
 mod usage;
 
 use serde::Serialize;
-pub use usage::{Tool, Usage};
+pub use chat::{Chat, Reply};
+pub use usage::{Limit, Tool, Usage};
 
 pub const MAX_ITEMS: usize = 100; // unpinned items kept
 pub const MAX_CHARS: usize = 1_000_000; // bigger copies are ignored
@@ -65,6 +67,10 @@ impl History {
 
     pub fn text(&self, id: u32) -> Option<&str> {
         self.items.iter().find(|i| i.id == id).map(|i| i.text.as_str())
+    }
+
+    pub fn newest(&self) -> Option<&str> {
+        self.items.first().map(|i| i.text.as_str())
     }
 
     pub fn toggle_pin(&mut self, id: u32) {

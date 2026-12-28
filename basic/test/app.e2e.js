@@ -14,10 +14,24 @@ fs.writeFileSync(path.join(project, 'one.jsonl'), [
   { type: 'assistant', timestamp: new Date().toISOString(), cwd: '/work/shop', message: { id: 'a', stop_reason: 'tool_use', usage: { output_tokens: 128400 } } },
   { type: 'ai-title', aiTitle: '<b>Add checkout</b>' },
 ].map((l) => `${JSON.stringify(l)}\n`).join(''));
+// A stand-in for Claude Code, so nothing is asked online.
+const bin = path.join(data, 'bin');
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
+let asked = '';
+process.stdin.on('data', (d) => { asked += d; }).on('end', () => {
+  const say = (o) => console.log(JSON.stringify(o));
+  const windows = { five_hour: { utilization: 0.16, resetsAt: Date.now() / 1000 + 9000 }, seven_day: { utilization: 0.29, resetsAt: Date.now() / 1000 + 280000 } };
+  const again = process.argv.includes('--resume') ? 'again ' : '';
+  for (const text of ['<b>You said ', again, asked.trim()]) say({ type: 'stream_event', event: { delta: { type: 'text_delta', text } } });
+  say({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: windows } });
+  say({ type: 'result', is_error: false, session_id: 'one' });
+});
+`, { mode: 0o755 });
 const launch = () => _electron.launch({
   executablePath: require('electron'),
   args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(__dirname, '..')],
-  env: { ...process.env, ISLAND_DATA_DIR: data, CLAUDE_CONFIG_DIR: path.join(data, 'claude'), CODEX_HOME: path.join(data, 'codex') },
+  env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ISLAND_DATA_DIR: data, CLAUDE_CONFIG_DIR: path.join(data, 'claude'), CODEX_HOME: path.join(data, 'codex') },
 });
 
 // Never hang: say which step froze.
@@ -124,15 +138,36 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.ok((await right('#recent')) <= (await right('#panel')) - 10, 'long copies stay inside the panel');
   await page.click('[data-tab=ai]');
   await page.getByText('<b>Add checkout</b>').waitFor();
-  assert.equal(await page.textContent('#ai-five'), '128.4 k');
+  await page.locator('#ai-limits').getByText('128.4 k').first().waitFor();
+  await shot('10-claude');
+  if (process.platform !== 'win32') { // the stand-in is a script, which Windows cannot start directly
+    await page.click('#check-limits');
+    await page.locator('#ai-limits').getByText('84% left').waitFor();
+    await page.locator('#ai-limits').getByText('71% left').waitFor(); await shot('11-limits');
+    at('chat');
+    await page.click('nav [data-tab=chat]');
+    await page.fill('#chat-text', 'hello'); await page.keyboard.press('Enter');
+    await page.getByText('<b>You said hello', { exact: true }).waitFor(); await shot('12-chat');
+    await page.fill('#chat-text', 'more'); await page.click('#chat-send');
+    await page.getByText('<b>You said again more', { exact: true }).waitFor();
+    await page.locator('.copy-answer').nth(1).click();
+    assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), '<b>You said again more');
+    await page.click('#chat-new');
+    await page.click('[data-ask] >> nth=2');
+    await page.getByText('You said Summarize this').waitFor();
+  }
   await page.click('[data-tab=settings]');
-  await page.click('[data-power=low]'); await page.waitForSelector('html.low #restart:not([hidden])');
+  await page.click('[data-power=low]'); await page.waitForSelector('html.low');
   await page.click('[data-power=high]'); await page.waitForSelector('html:not(.low)');
   await page.click('[data-power=low]');
   // Another window right behind the island.
   await app.evaluate(({ BrowserWindow }) => { global.covered = setInterval(() => BrowserWindow.getAllWindows()[0].webContents.send('covered', true), 20); });
   await page.mouse.move(250, 290); await state('live');
-  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 6);
+  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 0);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('handle')).pointerEvents), 'auto');
+  await page.mouse.move(250, 2); await state('open'); // the thin line opens it too
+  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().top >= 0);
+  await page.mouse.move(250, 290); await state('live');
   await app.evaluate(() => clearInterval(global.covered));
 
   at('dragging');
@@ -172,7 +207,16 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.equal(online, false);
   assert.equal(await page.evaluate(() => window.open('https://example.com')), null);
   at('closing');
-  await app.close();
+  // Closing keeps it working in the background; only Quit ends it.
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  assert.equal(await visible(), false);
+  await copy('copied while closed'); await page.waitForTimeout(600);
+  assert.ok(await page.evaluate(() => window.island.search('copied while closed').then((r) => r.length === 1)));
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, []));
+  assert.equal(await visible(), true);
+  await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 50); });
+  await app.waitForEvent('close');
 
   if (process.platform === 'win32') {
     const raw = fs.readFileSync(path.join(data, 'island.json'), 'utf8');
@@ -194,9 +238,10 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.ok(!kept.includes('https://example.com/report'), 'unpinned history is gone after a restart');
   assert.equal(await page.locator('#folder-list .name').first().textContent(), 'basic', 'added folders are kept');
   assert.equal(await page.inputValue('#note-text'), 'Call the client');
-  assert.ok(await page.waitForSelector('html.low #restart', { state: 'attached' }).then((r) => r.evaluate((n) => n.hidden)), 'low-end mode is used from the start');
+  await page.waitForSelector('html.low'); // the choice is kept
   at('second close');
-  await app.close();
+  await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 50); });
+  await app.waitForEvent('close');
   fs.rmSync(data, { recursive: true, force: true });
   console.log('App test passed');
 })().catch((err) => { console.error(err); process.exit(1); });

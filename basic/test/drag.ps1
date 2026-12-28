@@ -8,7 +8,6 @@ public struct DR { public int L, T, Rt, B; }
 public static class D {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out DR r);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
   public static int Middle(IntPtr h) { DR r; GetWindowRect(h, out r); return (r.L + r.Rt) / 2; }
@@ -42,6 +41,6 @@ foreach ($i in 1..$Times) {
   [D]::SetCursorPos(5, 700) | Out-Null
   Start-Sleep -Milliseconds 1500
 }
-[D]::PostMessage($h, 0x10, 0, 0) | Out-Null
+Start-Process (Join-Path $env:LOCALAPPDATA $Exe) -ArgumentList '--quit' -Wait
 $p.WaitForExit(5000) | Out-Null
 if ($bad) { throw "$bad of $Times drags failed" }

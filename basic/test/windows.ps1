@@ -19,6 +19,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SystemParametersInfoW")] public static extern bool SetWallpaper(uint a, uint b, string f, uint c);
   delegate bool Each(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
@@ -51,6 +52,12 @@ function Light($x, $y) {
   [Drawing.Graphics]::FromImage($i).CopyFromScreen($x, $y, 0, 0, $i.Size)
   $i.GetPixel(0, 0).GetBrightness()
 }
+function Colour($x, $y) {
+  $i = New-Object Drawing.Bitmap 1, 1
+  [Drawing.Graphics]::FromImage($i).CopyFromScreen($x, $y, 0, 0, $i.Size)
+  $i.GetPixel(0, 0)
+}
+function Quit { Start-Process $exe -ArgumentList '--quit' -Wait }
 
 # Seconds until something is true, or -1 if it never happens.
 function Until([scriptblock]$ready, $limit = 6) {
@@ -58,6 +65,17 @@ function Until([scriptblock]$ready, $limit = 6) {
   while (-not (& $ready)) { if ($t.Elapsed.TotalSeconds -gt $limit) { return -1 }; Start-Sleep -Milliseconds 15 }
   [math]::Round($t.Elapsed.TotalSeconds, 2)
 }
+
+# A wallpaper that is reddish on the left and bluish on the right, to see it through the glass.
+$wall = Join-Path $env:TEMP 'wall.bmp'
+$size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$i = New-Object Drawing.Bitmap $size.Width, $size.Height
+$g = [Drawing.Graphics]::FromImage($i)
+$g.Clear([Drawing.Color]::FromArgb(210, 120, 120))
+$g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(120, 120, 210))), [int]($size.Width / 2), 0, $size.Width, $size.Height)
+$i.Save($wall, [Drawing.Imaging.ImageFormat]::Bmp)
+[W]::SetWallpaper(20, 0, $wall, 3) | Out-Null
+Start-Sleep 2
 
 $before = [W]::Top()
 Start-Process $Setup -ArgumentList '/S' -Wait
@@ -109,11 +127,17 @@ Set-Clipboard 'Copied from another Windows app'
 Start-Sleep 1
 [W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
 [W]::SetCursorPos($mid, $before + 20) | Out-Null
+# Follow the normal window on its way down: many small steps look smooth.
+$h = [W]::FindWindow([NullString]::Value, 'FloatTest'); $steps = @(); $t = [Diagnostics.Stopwatch]::StartNew()
+while ($t.Elapsed.TotalSeconds -lt 1) { [W]::GetWindowRect($h, [ref]$r) | Out-Null; if ($steps[-1] -ne $r.T) { $steps += $r.T } }
 $opened = Until { (Light $mid 218) -lt 0.5 }
 $aside = Until { (TopOf 'FloatTest') -ge 236 -and (TopOf 'MaxTest') -ge 236 }
 Start-Sleep -Milliseconds 700
 Shot 'windows-3-open'
-Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "after $opened s"
+Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "within $($opened + 1) s"
+Check 'windows glide, not jump' ($steps.Count -ge 9) "places on the way: $($steps -join ' ')"
+$a = Colour ($mid - 150) ($before + 233); $b = Colour ($mid + 150) ($before + 233)
+Check 'the wallpaper shows through the glass' ($a.R -gt $a.B + 8 -and $b.B -gt $b.R + 8) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
 [W]::SetCursorPos($mid - 60, 60) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
@@ -146,7 +170,7 @@ $under = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($
 Start-Sleep 5
 $tab = Light ($mid - 45) ($before + 24)
 Shot 'windows-6-tabs'
-Check 'shrinks to a line so tabs under it can be seen' ($tab -gt 0.7) "brightness where the island was: $tab"
+Check 'slides away so tabs under it can be seen' ($tab -gt 0.7) "brightness where the island was: $tab"
 [W]::SetCursorPos($mid, $before + 2) | Out-Null
 $opened = Until { (TopOf 'UnderTest') -ge 236 } 3
 Check 'the line still opens it, and the window moves aside' ($opened -ge 0) "after $opened s"
@@ -169,20 +193,14 @@ function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Mill
 $high = Memory
 [W]::SetCursorPos($mid, $before + 20) | Out-Null
 Start-Sleep 1
-Click ($mid + 200) ($before + 27)
-Click ($mid + 100) ($before + 168)
-Shot 'windows-7-low-end'
-Click ($mid + 30) ($before + 202)
+Click ($mid - 57) ($before + 27)
+Shot 'windows-7-settings'
+Click ($mid + 100) ($before + 62)
+Shot 'windows-8-low-end'
+Check 'low-end mode is plain black' ((Light ($mid - 150) ($before + 233)) -lt 0.08) "brightness $(Light ($mid - 150) ($before + 233))"
 [W]::SetCursorPos(5, 700) | Out-Null
-$again = Until { $app.HasExited -and [W]::IsWindowVisible([W]::FindWindow([NullString]::Value, 'Dynamic Island')) } 20
 Start-Sleep 8
-$island = [W]::FindWindow([NullString]::Value, 'Dynamic Island')
-$ids = Family
-$app = Get-Process -Id (@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in $ids -and $_.ParentProcessId -notin $ids })[0].ProcessId)
-$light = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in $ids -and $_.CommandLine -match '--disable-gpu(?!-)|--type=gpu-process.*swiftshader|--use-gl=disabled' }).Count
-Check 'low-end mode restarts the island' ($again -ge 0 -and [W]::Top() -ge $before + 36) "after $again s, work area starts at $([W]::Top()), $light helpers without graphics card"
 Write-Host "INFO  memory: high-end $high MB, low-end $(Memory) MB"
-Shot 'windows-8-low-end-resting'
 
 $all = Get-CimInstance Win32_Process
 $procs = @(Get-Process $name).Id
@@ -192,9 +210,17 @@ do { # include the helper programs it started
 } while ($procs.Count -gt $count)
 $net = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $procs })
 Check 'no network connections' ($net.Count -eq 0) "$($net.Count) found"
-$main = Get-Process -Id $app.Id
-$t = [Diagnostics.Stopwatch]::StartNew()
+# Closing it only hides it, and starting it again brings it back.
 [W]::PostMessage($island, 0x10, 0, 0) | Out-Null
+Start-Sleep 2
+Check 'closing keeps it working in the background' (-not $app.HasExited -and -not [W]::IsWindowVisible($island) -and [W]::Top() -eq $before) "running: $(-not $app.HasExited), work area starts at $([W]::Top())"
+Start-Process $exe
+$back = Until { [W]::IsWindowVisible($island) }
+Check 'starting it again brings it back' ($back -ge 0 -and -not $app.HasExited) "after $back s"
+Start-Sleep 2
+$main = Get-Process -Id $app.Id
+Quit
+$t = [Diagnostics.Stopwatch]::StartNew()
 while ((Get-Process $name -ErrorAction SilentlyContinue) -and $t.Elapsed.TotalSeconds -lt 3) { Start-Sleep -Milliseconds 20 }
 $left = @(Get-Process $name -ErrorAction SilentlyContinue)
 if ($left) {
@@ -207,4 +233,13 @@ if ($left) {
 $quit = [math]::Round($t.Elapsed.TotalSeconds, 2)
 Start-Sleep -Milliseconds 300
 Check 'quits and gives the strip back' ($quit -lt 3 -and [W]::Top() -eq $before) "gone after $quit s, work area starts at $([W]::Top())"
+# Removing it while it runs.
+Start-Process $exe
+Until { [W]::Top() -ge $before + 36 } 20 | Out-Null
+Start-Sleep 2
+$remove = Get-ChildItem (Split-Path $exe) -Filter '*ninstall*.exe' | Select-Object -First 1
+Start-Process $remove.FullName -ArgumentList '/S' -Wait
+$gone = Until { -not (Test-Path $exe) -and -not (Get-Process $name -ErrorAction SilentlyContinue) } 20
+Start-Sleep 1
+Check 'uninstalls cleanly while running' ($gone -ge 0 -and [W]::Top() -eq $before) "after $gone s, work area starts at $([W]::Top())"
 if ($failed) { throw "Failed: $($failed -join ', ')" }

@@ -8,6 +8,8 @@ const { Strip } = require('./strip');
 const { Aside } = require('./aside');
 const { Usage } = require('./usage');
 const { media } = require('./media');
+const { Chat } = require('./chat');
+const { desktopPicture } = require('./desktop');
 const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
@@ -18,6 +20,7 @@ const NEAR = 150; // how close to the window the mouse is watched closely
 const STRIP = 40; // height kept clear for the island
 const PANEL = { width: 460, height: 246 }; // the open panel in style.css, with a small gap below
 const SHORTCUT = 'Control+Shift+Space';
+const STARTUP = 'Dynamic Island'; // its name in the list of apps that start with Windows
 const POLL_MS = 100;
 const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href;
 // Password managers add these formats to copies that must not be recorded.
@@ -35,16 +38,12 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
 
 if (!app.isPackaged && process.env.ISLAND_DATA_DIR) app.setPath('userData', process.env.ISLAND_DATA_DIR);
 if (!app.requestSingleInstanceLock()) app.exit(0);
+if (process.argv.includes('--quit')) app.exit(0); // none was running
 
-// 'low' or 'high'. It is a file of its own because it is needed before the
-// encrypted settings can be opened.
-const powerFile = path.join(app.getPath('userData'), 'power.txt');
-let power = null;
-try { power = fs.readFileSync(powerFile, 'utf8').trim(); } catch { /* not chosen yet */ }
-if (power !== 'low' && power !== 'high') power = null;
-const startedLow = power === 'low';
-// Graphics card software takes a lot of memory, and this small window can do without.
-if (startedLow) app.disableHardwareAcceleration();
+// Drawing such a small window needs no graphics card, and its software would take
+// a lot of memory.
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-software-rasterizer');
 
 let win;
 let tray;
@@ -63,6 +62,8 @@ let drag = null;
 let lastCursor = { at: 0 };
 let cursorInside = false;
 let panelOpen = false;
+let quitting = false;
+let chat;
 let coverChecked = 0;
 const usage = new Usage();
 const timers = [];
@@ -89,7 +90,7 @@ function place() {
 function layout() {
   if (!alive()) return;
   stripTop = 0;
-  if (saved.keepClear && !hiddenByUser) {
+  if (saved.keepClear && !saved.autoHide && !hiddenByUser) {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
     // The main display always starts at 0,0 on Windows.
     const top = strip.reserve({
@@ -164,14 +165,15 @@ function trackCursor() {
 
 // The island makes itself tiny while another window is behind it, so tabs stay visible.
 function checkCover() {
-  if (panelOpen || Date.now() - coverChecked < 300) return;
+  if (panelOpen || Date.now() - coverChecked < 120) return;
   coverChecked = Date.now();
   const { scaleFactor } = screen.getPrimaryDisplay();
   const b = win.getBounds();
   const middle = b.x + b.width / 2;
   const area = { left: middle - 54, right: middle + 54, top: b.y + 5, bottom: b.y + 28 };
   for (const side in area) area[side] = Math.round(area[side] * scaleFactor);
-  win.webContents.send('covered', aside.covers(area));
+  const covered = aside.covers(area);
+  if (covered !== null) win.webContents.send('covered', covered);
 }
 
 function checkCursor() {
@@ -199,6 +201,8 @@ function toggle() {
   win.webContents.send('toggle');
 }
 
+const startup = () => app.isPackaged && Boolean(app.getLoginItemSettings().launchItems?.some((i) => i.name === STARTUP));
+
 function createTray() {
   const size = 16;
   const pixels = Buffer.alloc(size * size * 4);
@@ -210,6 +214,7 @@ function createTray() {
   }
   tray = new Tray(nativeImage.createFromBitmap(pixels, { width: size, height: size }));
   tray.setToolTip('Dynamic Island');
+  tray.on('click', () => setHidden(false));
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide', click: () => setHidden(!hiddenByUser) },
     { type: 'separator' },
@@ -236,15 +241,41 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, power, startedLow }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, startup: startup() }));
   handle('usage', () => usage.read());
   listen('media', (name) => media(name));
   handle('power', (value) => {
     if (value !== 'low' && value !== 'high') return;
-    power = value;
-    fs.writeFileSync(powerFile, power);
+    saved.power = value;
+    save();
   });
-  listen('restart', () => { app.relaunch(); app.quit(); });
+  handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });
+  handle('startup', (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on), name: STARTUP }); });
+  listen('hide', () => setHidden(true));
+  listen('show', () => { if (hiddenByUser) setHidden(false); });
+  handle('glass', () => {
+    const { scaleFactor } = screen.getPrimaryDisplay();
+    const b = win.getBounds();
+    return desktopPicture({
+      left: Math.round(b.x * scaleFactor), top: Math.round(b.y * scaleFactor),
+      width: Math.round(b.width * scaleFactor), height: Math.round(b.height * scaleFactor),
+    });
+  });
+  const tell = (event) => {
+    if (event.limits) { usage.claudeLimits = saved.limits = event.limits; save(); }
+    else if (alive()) win.webContents.send('chat', event);
+  };
+  handle('chat-ready', () => chat.ready());
+  listen('ask', (text, copied, fresh) => {
+    // Only the newest copied text, and only when the user asks about it.
+    const newest = copied ? history.newest() : null;
+    if (copied && newest === null) { tell({ done: true, problem: 'Copy some text first.' }); return; }
+    chat.ask(String(text).slice(0, 8000), newest, Boolean(fresh), tell);
+  });
+  listen('stop-chat', () => chat.stop());
+  handle('check-limits', () => chat.checkLimits(tell));
+  handle('copy-text', async (text) => { lastText = String(text); await clipboard.writeText(lastText); });
+  listen('open-claude', () => shell.openExternal('https://claude.ai/'));
   handle('search', (query) => history.search(String(query)));
   handle('copy', async (id) => {
     const item = history.get(id);
@@ -277,7 +308,6 @@ function handleMessages() {
     return (await shell.openPath(folder)) === '';
   });
   handle('remove-folder', (index) => { saved.folders = saved.folders.filter((_f, i) => i !== index); save(); });
-  listen('quit', () => app.quit());
   listen('note', (text) => { saved.note = String(text).slice(0, 200_000); save(); });
   listen('interactive', (on) => setInteractive(Boolean(on)));
   listen('focus', () => win.focus());
@@ -302,6 +332,8 @@ function handleMessages() {
 app.whenReady().then(() => {
   lockDown();
   saved = store.load();
+  chat = new Chat(app.getPath('userData'));
+  usage.claudeLimits = saved.limits;
   saved.folders ??= [...new Set(['desktop', 'documents', 'downloads'].map((name) => app.getPath(name)))];
   history = new History(saved.pinned);
   handleMessages();
@@ -348,10 +380,19 @@ app.whenReady().then(() => {
     // Reserving the strip changes the work area itself; ignore that echo.
     if (changed.some((c) => c !== 'workArea')) layout();
   });
+  screen.on('display-metrics-changed', () => { if (alive()) win.webContents.send('desktop'); });
   screen.on('display-added', layout);
   screen.on('display-removed', layout);
-  app.on('second-instance', () => setHidden(false));
-  win.on('close', () => { strip.release(); aside.putBack(); });
+  // Starting it again shows it, and `--quit` ends it, for installers and scripts.
+  app.on('second-instance', (_e, args) => { if (args.includes('--quit')) app.quit(); else setHidden(false); });
+  // Closing only hides it. "Quit" is in the menu of its icon near the clock.
+  win.on('query-session-end', () => { quitting = true; });
+  win.on('close', (e) => {
+    if (!quitting) { e.preventDefault(); setHidden(true); return; }
+    strip.release();
+    aside.putBack();
+    chat.stop();
+  });
   win.on('closed', () => {
     timers.forEach(clearInterval);
     // Normally gone long before this; it makes sure nothing can keep the app alive.
@@ -359,4 +400,5 @@ app.whenReady().then(() => {
   });
 });
 
+app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => app.quit());

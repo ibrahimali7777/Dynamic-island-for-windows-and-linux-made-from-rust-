@@ -22,6 +22,10 @@ class History {
     return true;
   }
 
+  newest() {
+    return this.items[0]?.text ?? null;
+  }
+
   get(id) {
     return this.items.find((i) => i.id === id);
   }

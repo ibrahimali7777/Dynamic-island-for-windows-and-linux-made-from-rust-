@@ -5,7 +5,7 @@ fn main() {
     let from = Path::new("../basic/src");
     let to = Path::new("ui");
     fs::create_dir_all(to.join("fonts")).unwrap();
-    for file in ["style.css", "renderer.js", "fonts/inter-latin-opsz-normal.woff2", "fonts/inter-latin-ext-opsz-normal.woff2"] {
+    for file in ["style.css", "renderer.js", "glass.js", "fonts/inter-latin-opsz-normal.woff2", "fonts/inter-latin-ext-opsz-normal.woff2"] {
         fs::copy(from.join(file), to.join(file)).unwrap();
         println!("cargo:rerun-if-changed=../basic/src/{file}");
     }

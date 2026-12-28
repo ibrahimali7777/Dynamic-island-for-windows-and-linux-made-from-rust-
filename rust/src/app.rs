@@ -1,5 +1,5 @@
-use crate::win::{self, Event, Strip};
-use island_core::{History, Preview, Tool, Usage, MAX_CHARS};
+use crate::win::{self, Aside, Event, Strip};
+use island_core::{Chat, History, Limit, Preview, Reply, Tool, Usage, MAX_CHARS};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -20,8 +20,6 @@ const WIDTH: f64 = 500.0;
 const HEIGHT: f64 = 300.0;
 const STRIP: f64 = 40.0; // height kept clear for the island
 const PANEL: (f64, f64) = (460.0, 246.0); // the open panel in style.css, with a small gap below
-/// Time other apps need to finish moving.
-const SETTLE: Duration = Duration::from_millis(250);
 const NOTE_CHARS: usize = 200_000;
 /// Many apps copy in two steps. Reading between them blocks the second step and
 /// makes the other app's copy fail, so wait until the clipboard has been quiet.
@@ -35,6 +33,8 @@ struct Saved {
     position: f64, // 0 is far left, 1 is far right
     keep_clear: bool,
     move_aside: bool,
+    auto_hide: bool,
+    limits: Vec<Limit>,
     folders: Option<Vec<PathBuf>>,
     power: Option<Power>, // None until chosen
 }
@@ -49,7 +49,7 @@ enum Power {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, folders: None, power: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, limits: vec![], folders: None, power: None }
     }
 }
 
@@ -58,7 +58,6 @@ struct Island {
     file: PathBuf,
     saved: Saved,
     history: History,
-    started_low: bool,
     paused: bool,
     own_copy: Option<String>,
     strip: Strip,
@@ -99,7 +98,6 @@ impl Island {
         Self {
             file,
             history: History::new(saved.pinned.clone()),
-            started_low: saved.power == Some(Power::Low),
             saved,
             paused: false,
             own_copy: None,
@@ -136,7 +134,7 @@ impl Island {
     }
 
     fn layout(&mut self, window: HWND) {
-        if self.saved.keep_clear && !self.hidden_by_user {
+        if self.saved.keep_clear && !self.saved.auto_hide && !self.hidden_by_user {
             let height = (STRIP * win::scale(window)).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
@@ -168,9 +166,10 @@ struct PageState {
     keep_clear: bool,
     #[serde(rename = "moveAside")]
     move_aside: bool,
+    #[serde(rename = "autoHide")]
+    auto_hide: bool,
     power: Option<Power>,
-    #[serde(rename = "startedLow")]
-    started_low: bool,
+    startup: bool,
 }
 
 /// The page asks for this first, so it is running and the quick-start pill can go.
@@ -184,7 +183,8 @@ fn state(island: Shared) -> PageState {
         keep_clear: island.saved.keep_clear,
         move_aside: island.saved.move_aside,
         power: island.saved.power,
-        started_low: island.started_low,
+        auto_hide: island.saved.auto_hide,
+        startup: win::starts_with_windows(),
     }
 }
 
@@ -250,11 +250,105 @@ fn set_keep_clear(window: WebviewWindow, island: Shared, on: bool) {
 }
 
 #[tauri::command]
-fn set_move_aside(island: Shared, on: bool) {
+fn set_move_aside(island: Shared, aside: State<Aside>, on: bool) {
     let mut island = lock(&island);
     island.saved.move_aside = on;
-    let _ = island.events.send(Event::Panel(on));
+    aside.set(on); // the switch is inside the open panel
     island.save();
+}
+
+#[tauri::command]
+fn set_auto_hide(window: WebviewWindow, island: Shared, on: bool) {
+    let mut island = lock(&island);
+    island.saved.auto_hide = on;
+    if let Some(hwnd) = hwnd(&window) {
+        island.layout(hwnd);
+    }
+    island.save();
+}
+
+#[tauri::command]
+fn set_startup(on: bool) {
+    win::start_with_windows(on);
+}
+
+/// Closed to the background: it keeps saving copies and running the timer.
+#[tauri::command]
+fn set_hidden(window: WebviewWindow, island: Shared, on: bool) {
+    let mut island = lock(&island);
+    if let Some(hwnd) = hwnd(&window).filter(|_| island.hidden_by_user != on) {
+        island.set_hidden(hwnd, on);
+    }
+}
+
+/// What is behind the island, for the glass. Off the main thread, because Windows
+/// needs a moment to draw it.
+#[tauri::command(async)]
+fn glass(window: WebviewWindow) -> tauri::ipc::Response {
+    let picture = hwnd(&window).and_then(win::bounds).and_then(win::desktop_picture);
+    tauri::ipc::Response::new(picture.unwrap_or_default())
+}
+
+// ---------- Chat with the installed Claude Code ----------
+
+#[tauri::command(async)]
+fn chat_ready(chat: State<Chat>) -> bool {
+    chat.ready()
+}
+
+fn keep_limits(app: &AppHandle, limits: Vec<Limit>) {
+    if limits.is_empty() {
+        return;
+    }
+    app.state::<Mutex<Usage>>().lock().unwrap_or_else(|e| e.into_inner()).claude_limits = limits.clone();
+    let state = app.state::<Mutex<Island>>();
+    let mut island = lock(&state);
+    island.saved.limits = limits;
+    island.save();
+}
+
+#[tauri::command(async)]
+fn ask(app: AppHandle, island: Shared, chat: State<Chat>, text: String, copied: bool, fresh: bool) {
+    let page = app.clone();
+    let tell = move |reply: Reply| {
+        if reply.done || reply.text.is_some() {
+            let _ = page.emit("chat", (reply,));
+        } else {
+            keep_limits(&page, reply.limits);
+        }
+    };
+    // Only the newest copied text, and only when the user asks about it.
+    let newest = if copied { lock(&island).history.newest().map(str::to_owned) } else { None };
+    if copied && newest.is_none() {
+        return tell(Reply::problem("Copy some text first."));
+    }
+    let text: String = text.chars().take(8000).collect();
+    chat.ask(&text, newest.as_deref(), fresh, tell);
+}
+
+#[tauri::command(async)]
+fn stop_chat(chat: State<Chat>) {
+    chat.stop();
+}
+
+/// Returns what went wrong, or nothing.
+#[tauri::command(async)]
+fn check_limits(app: AppHandle, chat: State<Chat>) -> &'static str {
+    let (limits, problem) = chat.check_limits();
+    keep_limits(&app, limits);
+    problem
+}
+
+#[tauri::command]
+fn copy_text(window: WebviewWindow, island: Shared, text: String) {
+    if hwnd(&window).is_some_and(|hwnd| win::write_clipboard(hwnd, &text).is_ok()) {
+        lock(&island).own_copy = Some(text);
+    }
+}
+
+#[tauri::command]
+fn open_claude() {
+    win::open_claude();
 }
 
 #[tauri::command]
@@ -262,14 +356,6 @@ fn set_power(island: Shared, value: Power) {
     let mut island = lock(&island);
     island.saved.power = Some(value);
     island.save();
-}
-
-/// Starts again, so the web engine gets the options for this kind of PC.
-#[tauri::command]
-fn restart(app: AppHandle, island: Shared) {
-    if win::start_again() {
-        quit(app, island);
-    }
 }
 
 /// Runs off the main thread, because a week of logs can take a moment.
@@ -285,11 +371,11 @@ fn media(name: &str) {
 }
 
 #[tauri::command]
-fn panel_open(window: WebviewWindow, island: Shared, open: bool) {
+fn panel_open(window: WebviewWindow, island: Shared, aside: State<Aside>, open: bool) {
     use_little_memory(&window, !open);
     let island = lock(&island);
     let _ = island.events.send(Event::Open(open));
-    let _ = island.events.send(Event::Panel(open && island.saved.move_aside));
+    aside.set(open && island.saved.move_aside);
 }
 
 #[tauri::command]
@@ -300,16 +386,6 @@ fn centre(window: WebviewWindow, island: Shared) {
         island.place(hwnd);
     }
     island.save();
-}
-
-/// This button is inside the open panel, so windows get time to return first.
-#[tauri::command]
-fn quit(app: AppHandle, island: Shared) {
-    let _ = lock(&island).events.send(Event::Panel(false));
-    thread::spawn(move || {
-        thread::sleep(SETTLE * 3);
-        app.exit(0);
-    });
 }
 
 #[tauri::command]
@@ -435,7 +511,10 @@ fn on_event(app: &AppHandle, event: Event) {
             }
             let _ = window.emit("toggle", ());
         }
-        Event::Layout => island.layout(hwnd),
+        Event::Layout => {
+            island.layout(hwnd);
+            let _ = window.emit("desktop", ());
+        }
         Event::Fullscreen(on) => {
             island.hidden_by_fullscreen = on && island.saved.keep_clear;
             island.update_visibility(hwnd);
@@ -444,8 +523,9 @@ fn on_event(app: &AppHandle, event: Event) {
             island.strip.forget();
             island.layout(hwnd);
         }
-        Event::Panel(_) | Event::Open(_) => {} // handled by `watch`
+        Event::Open(_) => {} // handled by `watch`
         Event::Show => island.set_hidden(hwnd, false),
+        Event::Quit => app.exit(0),
     }
 }
 
@@ -467,16 +547,12 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     // Looks often while the mouse is near, so a quick press is not missed.
     let near_tick = Duration::from_millis(10);
     const NEAR: i32 = 150;
-    const COVER_CHECK: Duration = Duration::from_millis(300);
+    const COVER_CHECK: Duration = Duration::from_millis(120);
     let mut last_sent = (0, 0, Instant::now());
     let mut next = Instant::now() + tick;
     let mut was_inside = false;
     let mut read_at: Option<Instant> = None;
-    // Moving windows happens in steps, one change at a time, so quick opening
-    // and closing cannot mix up their positions.
-    let mut aside = win::Aside::default();
-    let (mut wanted, mut done) = (false, false);
-    let mut settled_at: Option<Instant> = None;
+    let aside = app.state::<Aside>();
     let mut is_open = false;
     let mut cover_at = Instant::now();
     let send = |event| {
@@ -487,7 +563,6 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         let wake = read_at.map_or(next, |at| at.min(next));
         match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok(Event::Clipboard) => read_at = Some(Instant::now() + CLIPBOARD_QUIET),
-            Ok(Event::Panel(open)) => wanted = open,
             Ok(Event::Open(open)) => is_open = open,
             Ok(event) => send(event),
             Err(RecvTimeoutError::Disconnected) => return,
@@ -501,21 +576,10 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             continue;
         }
         next = Instant::now() + tick;
-        if settled_at.is_some_and(|at| at <= Instant::now()) {
-            settled_at = None;
-        }
-        if settled_at.is_none() && done != wanted {
-            done = wanted;
-            if done {
-                aside.push(panel_zone(hwnd));
-            } else {
-                aside.put_back();
-            }
-            settled_at = Some(Instant::now() + SETTLE);
-        }
         let Some(b) = win::bounds(hwnd) else { continue };
-        // The island makes itself tiny while another window is behind it, so tabs stay visible.
-        if !is_open && cover_at <= Instant::now() {
+        // The island slides up while another window is behind it, so tabs stay visible.
+        // Nothing is known while windows are out of the way, because they will come back.
+        if !is_open && !aside.busy() && cover_at <= Instant::now() {
             cover_at = Instant::now() + COVER_CHECK;
             let px = |v: f64| (v * win::scale(hwnd)).round() as i32;
             let middle = (b.left + b.right) / 2;
@@ -546,7 +610,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
     ])?;
-    let mut tray = TrayIconBuilder::new().tooltip("Dynamic Island").menu(&menu).on_menu_event(|app, event| {
+    let mut tray = TrayIconBuilder::new().tooltip("Dynamic Island").menu(&menu).show_menu_on_left_click(false).on_menu_event(|app, event| {
         if event.id() == "quit" {
             return app.exit(0);
         }
@@ -558,6 +622,11 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             island.set_hidden(hwnd, hidden);
         }
     });
+    tray = tray.on_tray_icon_event(|tray, event| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            on_event(tray.app_handle(), Event::Show);
+        }
+    });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
@@ -565,9 +634,10 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking --enable-features=NetworkServiceInProcess2";
-/// Graphics card software takes a lot of memory, and this small window can do without.
-const LOW_BROWSER: &str = " --disable-gpu";
+/// The island's page needs no internet, so no address can be looked up. Its small window
+/// needs no graphics card either, and that software would take a lot of memory. The
+/// first option is what Tauri normally passes.
+const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking --enable-features=NetworkServiceInProcess2 --disable-gpu --disable-software-rasterizer";
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let (sender, events) = channel();
@@ -579,9 +649,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         [paths.desktop_dir(), paths.document_dir(), paths.download_dir()].into_iter().flatten().collect()
     });
     win::start_splash(island.saved.position, WIDTH);
-    let low = island.started_low;
+    let home = app.path().home_dir()?;
+    let mut usage = Usage::new(&home);
+    usage.claude_limits = island.saved.limits.clone();
+    app.manage(Mutex::new(usage));
     app.manage(Mutex::new(island));
-    app.manage(Mutex::new(Usage::new(&app.path().home_dir()?)));
+    app.manage(Chat::new(&folder, &home));
 
     let window = WebviewWindowBuilder::new(app, "island", WebviewUrl::default())
         .title("Dynamic Island")
@@ -596,9 +669,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .skip_taskbar(true)
         .focused(false)
         .initialization_script(include_str!("bridge.js"))
-        // The island never needs the internet, so no address can be looked up.
-        // The first option is what Tauri normally passes.
-        .additional_browser_args(&(BROWSER.to_owned() + if low { LOW_BROWSER } else { "" }))
+        .additional_browser_args(BROWSER)
         .on_navigation(|url| url.host_str() == Some("tauri.localhost"))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
@@ -608,6 +679,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     win::watch(hwnd, sender)?;
     lock(&app.state::<Mutex<Island>>()).layout(hwnd);
     let address = hwnd.0 as usize;
+    app.manage(Aside::new(move || panel_zone(HWND(address as *mut _))));
     thread::spawn(move || watch(window, address, events));
     create_tray(app.handle())?;
     Ok(())
@@ -619,13 +691,16 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            set_keep_clear, set_move_aside, set_power, restart, usage, media, panel_open, centre, quit, folders, add_folder, open_folder, remove_folder,
-            state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end
+            set_keep_clear, set_move_aside, set_power, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
+            state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
+            set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude
         ])
+        // Closing only hides it. "Quit" is in the menu of its icon near the clock.
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
                 if let Ok(hwnd) = window.hwnd() {
-                    lock(&window.state::<Mutex<Island>>()).strip.release(hwnd);
+                    lock(&window.state::<Mutex<Island>>()).set_hidden(hwnd, true);
                 }
             }
         })
@@ -637,6 +712,8 @@ pub fn run() {
                 if let Some(hwnd) = app.get_webview_window("island").as_ref().and_then(hwnd) {
                     lock(&app.state::<Mutex<Island>>()).strip.release(hwnd);
                 }
+                app.state::<Aside>().end();
+                app.state::<Chat>().stop();
             }
         }),
         Err(err) => win::error_box(&format!("The island could not start.\n\n{err}")),

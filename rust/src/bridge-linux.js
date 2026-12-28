@@ -7,7 +7,13 @@
     ...window.island,
     setInteractive: () => {},
     media: null,
-    restart: null,
+    glass: null,
+    chatReady: null,
+    setAutoHide: null,
+    setStartup: null,
+    quit: () => window.__TAURI_INTERNALS__.invoke('quit'),
+    show: null,
+    hide: null, // there is no tray icon to bring it back with
     onCursor: (fn) => {
       let last = '';
       let gone = false;

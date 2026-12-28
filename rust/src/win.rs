@@ -1,17 +1,23 @@
 //! The few Windows functions the island needs, wrapped so the rest stays safe code.
 
-use std::sync::mpsc::Sender;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, GetMonitorInfoW, GetStockObject, MonitorFromPoint, SetWindowRgn, UpdateWindow, BLACK_BRUSH, HBRUSH, MONITORINFO,
-    MONITOR_DEFAULTTOPRIMARY,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetStockObject,
+    MonitorFromPoint, ReleaseDC, SelectObject, SetWindowRgn, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, DIB_RGB_COLORS, HBITMAP, HBRUSH,
+    HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
 };
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -27,8 +33,7 @@ pub enum Event {
     Fullscreen(bool),
     ShellRestarted,
     Show,
-    /// The page opened or closed its panel.
-    Panel(bool),
+    Quit,
     /// The panel is open, whether or not windows should move for it.
     Open(bool),
 }
@@ -40,6 +45,7 @@ struct Hook {
     events: Sender<Event>,
     taskbar_created: u32,
     show: u32,
+    quit: u32,
 }
 
 /// Runs inside Windows' own message handling, so it only passes the news on.
@@ -55,6 +61,7 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM,
         STRIP_MESSAGE if w.0 as u32 == ABN_FULLSCREENAPP => Some(Event::Fullscreen(l.0 != 0)),
         m if m == hook.taskbar_created => Some(Event::ShellRestarted),
         m if m == hook.show => Some(Event::Show),
+        m if m == hook.quit => Some(Event::Quit),
         _ => None,
     };
     if let Some(event) = event {
@@ -67,11 +74,8 @@ fn show_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("DynamicIslandRustShow")) }
 }
 
-/// Passed to a copy that takes over from this one.
-const AGAIN: &str = "--again";
-
-pub fn start_again() -> bool {
-    std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(AGAIN).spawn()).is_ok()
+fn quit_message() -> u32 {
+    unsafe { RegisterWindowMessageW(w!("DynamicIslandRustQuit")) }
 }
 
 /// Presses the keyboard's media keys, which every music and video app understands.
@@ -91,35 +95,22 @@ pub fn press_media_key(name: &str) {
     unsafe { SendInput(&[press(KEYBD_EVENT_FLAGS(0)), press(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32) };
 }
 
-/// Returns false, and asks the running copy to appear, if one is already open.
+/// Returns false if a copy is already open, after asking it to appear. Starting the app
+/// with `--quit` ends that copy instead, for installers and scripts.
 pub fn first_copy() -> bool {
-    unsafe {
-        // The handle stays open on purpose: Windows closes it when the app ends.
-        let mut mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
-        let mut running = mutex.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS;
-        // After "Restart", the old copy needs a moment to close.
-        for _ in 0..50 {
-            if !running || !std::env::args().any(|a| a == AGAIN) {
-                break;
-            }
-            if let Ok(old) = mutex {
-                let _ = CloseHandle(old);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
-            running = mutex.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS;
-        }
-        if running {
-            let _ = PostMessageW(Some(HWND_BROADCAST), show_message(), WPARAM(0), LPARAM(0));
-            return false;
-        }
+    let quit = std::env::args().any(|a| a == "--quit");
+    // The handle stays open on purpose: Windows closes it when the app ends.
+    let running = unsafe { CreateMutexW(None, false, w!("DynamicIslandRustRunning")).is_ok() && GetLastError() == ERROR_ALREADY_EXISTS };
+    if running {
+        let message = if quit { quit_message() } else { show_message() };
+        let _ = unsafe { PostMessageW(Some(HWND_BROADCAST), message, WPARAM(0), LPARAM(0)) };
     }
-    true
+    !running && !quit
 }
 
 pub fn watch(hwnd: HWND, events: Sender<Event>) -> Result<()> {
     unsafe {
-        let hook = Hook { events, taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")), show: show_message() };
+        let hook = Hook { events, taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")), show: show_message(), quit: quit_message() };
         let data = Box::into_raw(Box::new(hook)) as usize;
         SetWindowSubclass(hwnd, Some(on_message), SUBCLASS_ID, data).ok()?;
         AddClipboardFormatListener(hwnd)?;
@@ -329,11 +320,12 @@ fn movable(h: HWND) -> bool {
     unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
-fn put(h: HWND, r: RECT) {
+/// Keeps its size, so the app has nothing to redraw.
+fn put(h: HWND, x: i32, y: i32) {
     // Chrome and Edge refuse to be moved while maximized if they are asked first,
     // so the last one skips asking.
-    let quiet = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
-    let _ = unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, quiet) };
+    let quiet = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+    let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, quiet) };
 }
 
 fn overlaps(a: RECT, b: RECT) -> bool {
@@ -347,48 +339,196 @@ pub fn covers(area: RECT) -> bool {
 
 struct Moved {
     window: HWND,
-    from: RECT,
-    to: RECT,
+    x: i32,
+    from: i32,
+    to: i32,
     maximized: bool,
+}
+
+impl Moved {
+    /// False once the window was closed, minimized or changed to or from maximized.
+    fn usable(&self) -> bool {
+        movable(self.window) && unsafe { IsZoomed(self.window).as_bool() } == self.maximized
+    }
+}
+
+enum Order {
+    Open(bool),
+    End(Sender<()>),
 }
 
 /// Moves other windows out of the open panel's way, and puts them back afterwards.
 /// It moves only those windows. Changing the reserved strip instead would make
 /// Windows rearrange the whole desktop, icons included, every time.
-#[derive(Default)]
-pub struct Aside(Vec<Moved>);
+pub struct Aside {
+    orders: Sender<Order>,
+    busy: Arc<AtomicBool>,
+}
+
+const GLIDE: Duration = Duration::from_millis(240);
+const STEP: Duration = Duration::from_millis(8);
+/// Time other apps need to finish moving.
+const SETTLE: Duration = Duration::from_millis(300);
+
+fn in_the_way(zone: RECT) -> Vec<Moved> {
+    let mut work = RECT::default();
+    let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut work).cast()), Default::default()) };
+    let windows = ordinary_windows().into_iter().filter(|(_, r)| overlaps(*r, zone));
+    windows
+        .map(|(window, r)| {
+            let maximized = unsafe { IsZoomed(window).as_bool() };
+            // A maximized window hangs over the edge a little.
+            let edge = if maximized { (work.top - r.top).clamp(0, 20) } else { 0 };
+            Moved { window, x: r.left, from: r.top, to: zone.bottom - edge, maximized }
+        })
+        .collect()
+}
 
 impl Aside {
-    pub fn push(&mut self, zone: RECT) {
-        let mut work = RECT::default();
-        let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut work).cast()), Default::default()) };
-        for (window, from) in ordinary_windows() {
-            if !overlaps(from, zone) {
-                continue;
+    /// `zone` is the open panel in real pixels.
+    pub fn new(zone: impl Fn() -> RECT + Send + 'static) -> Self {
+        let (orders, inbox) = channel();
+        let busy = Arc::new(AtomicBool::new(false));
+        let is_busy = busy.clone();
+        std::thread::spawn(move || {
+            let mut moved: Vec<Moved> = vec![];
+            let (mut open, mut progress) = (false, 0.0); // 0: all in their own place, 1: all out of the way
+            let mut last = Instant::now();
+            loop {
+                let resting = progress == if open { 1.0 } else { 0.0 };
+                let order = if resting { inbox.recv().ok() } else { inbox.try_recv().ok() };
+                match order {
+                    Some(Order::Open(value)) if value != open => {
+                        open = value;
+                        if open && moved.is_empty() {
+                            moved = in_the_way(zone());
+                        }
+                        // Leave alone any window the user has moved since.
+                        if !open && resting && last.elapsed() > SETTLE {
+                            moved.retain(|m| bounds(m.window).is_some_and(|at| (at.left, at.top) == (m.x, m.to)));
+                        }
+                        if resting {
+                            last = Instant::now();
+                        }
+                    }
+                    Some(Order::Open(_)) => continue,
+                    Some(Order::End(done)) => {
+                        moved.iter().filter(|m| m.usable()).for_each(|m| put(m.window, m.x, m.from));
+                        let _ = done.send(());
+                        return;
+                    }
+                    None if resting => return, // the app is closing
+                    None => {}
+                }
+                // One small step. Changing direction half-way simply turns it round.
+                let change = last.elapsed().as_secs_f64() / GLIDE.as_secs_f64();
+                last = Instant::now();
+                progress = f64::clamp(progress + if open { change } else { -change }, 0.0, 1.0);
+                let eased = progress * progress * (3.0 - 2.0 * progress);
+                for m in moved.iter().filter(|m| m.usable()) {
+                    put(m.window, m.x, m.from + (f64::from(m.to - m.from) * eased).round() as i32);
+                }
+                if !open && progress == 0.0 {
+                    moved.clear();
+                    is_busy.store(false, Ordering::Relaxed);
+                } else {
+                    is_busy.store(true, Ordering::Relaxed);
+                    std::thread::sleep(STEP);
+                }
             }
-            let maximized = unsafe { IsZoomed(window).as_bool() };
-            let mut to = from;
-            if maximized {
-                // It hangs over the edge a little, and keeps its bottom where it is.
-                to.top = zone.bottom - (work.top - from.top).clamp(0, 20);
-            } else {
-                to.top = zone.bottom;
-                to.bottom += to.top - from.top;
-            }
-            put(window, to);
-            self.0.push(Moved { window, from, to, maximized });
-        }
+        });
+        Self { orders, busy }
     }
 
-    /// Leaves alone any window the user has moved since.
-    pub fn put_back(&mut self) {
-        for Moved { window, from, to, maximized } in self.0.drain(..) {
-            let same = bounds(window).is_some_and(|at| (at.left, at.top) == (to.left, to.top));
-            if same && movable(window) && unsafe { IsZoomed(window).as_bool() } == maximized {
-                put(window, from);
-            }
+    pub fn set(&self, open: bool) {
+        if open {
+            self.busy.store(true, Ordering::Relaxed);
+        }
+        let _ = self.orders.send(Order::Open(open));
+    }
+
+    /// True while windows are out of the way, or on their way back.
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed)
+    }
+
+    /// Puts everything back at once, for when the app closes.
+    pub fn end(&self) {
+        let (done, wait) = channel();
+        if self.orders.send(Order::End(done)).is_ok() {
+            let _ = wait.recv_timeout(Duration::from_millis(500));
         }
     }
+}
+
+/// A picture of the desktop (wallpaper and icons) behind the island, for the glass.
+/// It asks Windows for the desktop only, so other apps' windows are never read, and
+/// the picture is never saved or sent anywhere. Returns width, height and the pixels.
+pub fn desktop_picture(area: RECT) -> Option<Vec<u8>> {
+    const RENDER_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let drawn = unsafe {
+        let desktop = GetShellWindow();
+        let whole = bounds(desktop)?;
+        let screen = GetDC(None);
+        let canvas = |w, h| {
+            let (dc, bitmap) = (CreateCompatibleDC(Some(screen)), CreateCompatibleBitmap(screen, w, h));
+            (dc, bitmap, SelectObject(dc, bitmap.into()))
+        };
+        let remove = |(dc, bitmap, old): (HDC, HBITMAP, HGDIOBJ)| {
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+        };
+        let all = canvas(whole.right - whole.left, whole.bottom - whole.top);
+        let part = canvas(width, height);
+        let copied = PrintWindow(desktop, all.0, RENDER_FULL_CONTENT).as_bool()
+            && BitBlt(part.0, 0, 0, width, height, Some(all.0), area.left - whole.left, area.top - whole.top, SRCCOPY).is_ok();
+        SelectObject(part.0, part.2);
+        let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -height, biPlanes: 1, biBitCount: 32, ..Default::default() };
+        let mut info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+        // SAFETY: `pixels` has room for exactly this many 32-bit pixels.
+        let read = copied && GetDIBits(part.0, part.1, 0, height as u32, Some(pixels.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS) != 0;
+        remove(all);
+        remove(part);
+        ReleaseDC(None, screen);
+        read
+    };
+    // Some desktops refuse, and give an empty picture.
+    if !drawn || !pixels.iter().enumerate().any(|(i, &v)| i % 4 != 3 && v > 3) {
+        return None;
+    }
+    Some([&(width as u32).to_le_bytes()[..], &(height as u32).to_le_bytes(), &pixels].concat())
+}
+
+// ---------- Starting with Windows ----------
+
+const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_NAME: PCWSTR = w!("Dynamic Island Rust");
+
+pub fn starts_with_windows() -> bool {
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, RRF_RT_REG_SZ, None, None, None) }.is_ok()
+}
+
+pub fn start_with_windows(on: bool) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let command: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
+    let _ = unsafe {
+        if on {
+            RegSetKeyValueW(HKEY_CURRENT_USER, RUN, RUN_NAME, REG_SZ.0, Some(command.as_ptr().cast()), (command.len() * 2) as u32)
+        } else {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, RUN_NAME)
+        }
+    };
+}
+
+/// Opens Claude's website in the normal browser.
+pub fn open_claude() {
+    unsafe { ShellExecuteW(None, w!("open"), w!("https://claude.ai/"), None, None, SW_SHOWNORMAL) };
 }
 
 /// Opens a folder in File Explorer.

@@ -8,7 +8,8 @@ let messageTimer;
 let hoverTimer;
 let dragging = false;
 let hovering = false;
-let asideTimer;
+let autoHide = false;
+let covered = false;
 
 function render() {
   const live = timer.running;
@@ -24,11 +25,13 @@ function setOpen(value) {
   clearTimeout(hoverTimer);
   if (open === value) return;
   open = value;
-  // Windows wait until the island has opened, so both movements stay smooth.
-  clearTimeout(asideTimer);
-  asideTimer = setTimeout(() => island.panelOpen(open), open ? 250 : 200);
+  island.panelOpen(open); // other windows glide aside together with it
   if (open) refresh();
-  else document.activeElement?.blur();
+  else {
+    document.activeElement?.blur();
+    // Drawing glass takes a moment, so do it while nothing moves.
+    setTimeout(() => { if (!open) lookBehind(60_000); }, 700);
+  }
   render();
 }
 
@@ -56,11 +59,7 @@ function enter() {
 
 island.onCursor((x, y) => {
   if (dragging) return;
-  if (open && x !== undefined && !document.documentElement.classList.contains('low')) {
-    el.style.setProperty('--x', `${Math.round(x - el.offsetLeft)}px`);
-    el.style.setProperty('--y', `${Math.round(y - el.offsetTop)}px`);
-  }
-  const over = x !== undefined && Boolean(document.elementFromPoint(x, y)?.closest('#island'));
+  const over = x !== undefined && Boolean(document.elementFromPoint(x, y)?.closest('#island, #handle'));
   if (over === hovering) return;
   hovering = over;
   if (over) enter();
@@ -78,14 +77,46 @@ island.onToggle(() => {
   $('search').select();
 });
 
-// Another window is right behind the island: become a thin line, so its tabs can be seen.
-island.onCovered((covered) => el.classList.toggle('tucked', Boolean(covered)));
+// The island slides up and leaves a thin line when another window is right behind
+// it, so tabs can be seen, or always when that is chosen in Settings.
+const tuck = () => document.body.classList.toggle('tucked', covered || autoHide);
+island.onCovered((value) => { covered = Boolean(value); tuck(); });
+
+/* ---------- Glass ---------- */
+let lookedAt = -Infinity;
+let looking = false;
+const PANE = { idle: [108, 30, 15], live: [152, 30, 15], message: [168, 30, 15] };
+
+// Redraws the glass when its picture of the desktop is older than `age`.
+async function lookBehind(age = 0) {
+  const low = document.documentElement.classList.contains('low');
+  if (low || looking || !island.glass || performance.now() - lookedAt < age) return;
+  looking = true;
+  try {
+    const data = await island.glass();
+    const behind = data && Glass.read(data, window.devicePixelRatio);
+    lookedAt = performance.now();
+    el.classList.toggle('lens', Boolean(behind));
+    if (!behind) return;
+    const panel = $('panel');
+    for (const canvas of el.querySelectorAll('.glass')) {
+      const pane = PANE[canvas.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, 28];
+      Glass.draw(canvas, behind, ...pane, 5);
+    }
+  } catch (err) {
+    console.warn('No glass:', err);
+  } finally {
+    looking = false;
+  }
+}
+island.onDesktop?.(() => lookBehind());
 
 /* ---------- Slide left or right ---------- */
 $('bar').addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   dragging = true;
   clearTimeout(hoverTimer);
+  el.classList.add('dragging');
   $('bar').setPointerCapture(e.pointerId);
   island.dragStart(e.clientX);
 });
@@ -94,7 +125,36 @@ $('bar').addEventListener('lostpointercapture', () => {
   if (!dragging) return;
   dragging = false;
   island.dragEnd();
+  lookBehind().then(() => el.classList.remove('dragging'));
 });
+
+/* ---------- Icons that swell under the mouse ---------- */
+// Like a Mac's dock: the nearest icon grows most, and the others move over for it.
+// `room` is how far the first icon may move to the left.
+function dock(row, grow, reach, room = Infinity) {
+  row.classList.add('dock');
+  row.addEventListener('pointermove', (e) => {
+    if (document.documentElement.classList.contains('low')) return;
+    const x = e.clientX - row.getBoundingClientRect().left + row.scrollLeft;
+    const items = [...row.children].map((item) => {
+      const left = item.offsetLeft;
+      const width = item.offsetWidth;
+      const far = Math.min(1, Math.abs(x - left - width / 2) / reach);
+      const size = 1 + grow * Math.cos((far * Math.PI) / 2) ** 2;
+      return { item, left, width, size, extra: width * (size - 1) };
+    });
+    // The spot under the mouse stays where it is.
+    let shift = 0;
+    for (const { left, width, extra } of items) shift -= extra * Math.min(1, Math.max(0, (x - left) / width));
+    shift = Math.max(shift, -room);
+    for (const { item, size, extra } of items) {
+      item.style.transform = `translateX(${shift.toFixed(2)}px) scale(${size.toFixed(4)})`;
+      shift += extra;
+    }
+  });
+  row.addEventListener('pointerleave', () => { for (const item of row.children) item.style.transform = ''; });
+}
+dock(document.querySelector('nav'), 0.55, 62, 9);
 
 /* ---------- Tabs ---------- */
 const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -108,6 +168,7 @@ function showTab(name) {
   $('chips').hidden = !homePages.includes(name);
   tabNow = name;
   watchUsage();
+  if (name === 'chat' || name === 'ai') findClaude().then(() => { if (name === 'ai') showUsage(); });
 }
 for (const tab of tabs) tab.addEventListener('click', () => showTab(tab.dataset.tab));
 $('to-folders').addEventListener('click', () => showTab('folders'));
@@ -211,9 +272,10 @@ $('add-folder').addEventListener('click', async () => {
   setOpen(true);
   refreshFolders();
 });
+dock($('folder-list'), 0.2, 130);
 $('folder-list').addEventListener('wheel', (e) => { $('folder-list').scrollLeft += e.deltaY; }, { passive: true });
 
-/* ---------- AI usage ---------- */
+/* ---------- Claude Code and Codex ---------- */
 let usageTimer;
 let toolNow = '';
 let tools = [];
@@ -223,12 +285,12 @@ const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const duration = (seconds) => {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
-  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-  return `${Math.floor(minutes / 1440)} days`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return `${Math.floor(minutes / 1440)} d ${Math.floor((minutes % 1440) / 60)} h`;
 };
 
-function bar(percent) {
-  const track = make('span', 'track');
+function bar(percent, className = '') {
+  const track = make('span', `track ${className}`);
   const fill = make('i', '');
   fill.style.width = `${percent}%`;
   track.append(fill);
@@ -238,48 +300,69 @@ function bar(percent) {
 function sessionRow(s) {
   const row = make('li', s.working ? 'working' : '');
   const words = make('div', 'words');
-  const parts = [s.project, duration(s.minutes * 60), `${short(s.tokens)} tokens`];
-  if (s.total) parts.push(`${s.done}/${s.total} steps`);
+  const parts = [s.working && s.activity ? s.activity : s.project !== s.title && s.project, `${short(s.tokens)} tokens`];
   words.append(make('b', '', s.title), make('small', '', parts.filter(Boolean).join(' · ')));
-  if (s.total) words.append(bar((s.done / s.total) * 100));
+  if (s.total) {
+    const steps = bar((s.done / s.total) * 100, 'steps');
+    steps.title = `${s.done} of ${many(s.total, 'step')} done`;
+    words.append(steps);
+  }
   const now = make('div', 'now');
-  now.append(make('span', '', s.working ? 'working' : 'waiting'));
-  if (!s.working) now.append(make('small', '', `${duration(s.ago)} ago`));
+  now.append(make('span', '', s.working ? 'working' : 'idle'),
+    make('small', '', s.working ? duration(s.minutes * 60) : `${duration(s.ago)} ago`));
   row.append(words, now);
   return row;
 }
 
-function limitRow(l) {
-  const row = make('div', 'limit');
-  const span = l.minutes >= 1440 ? many(Math.round(l.minutes / 1440), 'day') : `${Math.round(l.minutes / 60)} h`;
-  const left = l.resets - Date.now() / 1000;
-  row.append(make('span', '', `${span} limit`), bar(l.percent),
-    make('span', '', `${Math.round(l.percent)}% used${left > 0 ? `, resets in ${duration(left)}` : ''}`));
-  return row;
+function meter(name, value, percentLeft, note) {
+  const item = make('div', 'meter');
+  const line = make('div', 'line');
+  line.append(make('span', '', name), make('b', '', value));
+  item.append(line);
+  if (percentLeft !== null) item.append(bar(percentLeft, percentLeft < 15 ? 'little' : ''));
+  if (note) item.append(make('small', '', note));
+  return item;
+}
+
+function limitMeter(l) {
+  const name = l.minutes >= 1440 ? (l.minutes === 10080 ? 'Weekly' : `${Math.round(l.minutes / 1440)} days`) : 'Session';
+  const wait = l.resets - Date.now() / 1000;
+  const left = Math.round(100 - l.percent);
+  return meter(name, `${left}% left`, left, wait > 0 ? `↻ Resets in ${duration(wait)}` : 'Not used since the reset');
 }
 
 function showUsage() {
   const tool = tools.find((t) => t.name === toolNow) ?? tools[0];
-  for (const id of ['ai-tools', 'ai-sessions', 'ai-limits', 'ai-totals']) $(id).hidden = !tool;
-  $('ai-empty').hidden = Boolean(tool?.sessions.length);
-  $('ai-empty').textContent = tool ? 'No sessions in the last 24 hours.'
-    : 'Use Claude Code or Codex on this PC and its usage appears here.';
-  if (!tool) return;
-  $('ai-tools').replaceChildren(...tools.map((t) => {
+  const isClaude = !tool || tool.name === 'Claude Code';
+  $('ai-tools').replaceChildren(...(tools.length ? tools : [{ name: 'Claude Code' }]).map((t) => {
     const button = make('button', '', t.name);
-    button.setAttribute('aria-pressed', t === tool);
+    button.setAttribute('aria-pressed', !tool || t === tool);
     button.addEventListener('click', () => { toolNow = t.name; showUsage(); });
     return button;
-  }), make('span', 'label', `${many(tool.sessions.length, 'session')} today`));
-  $('ai-sessions').replaceChildren(...tool.sessions.map(sessionRow));
-  $('ai-limits').replaceChildren(...tool.limits.map(limitRow));
-  $('ai-five').textContent = short(tool.five);
-  $('ai-week').textContent = short(tool.week);
-  const most = Math.max(1, ...tool.hours);
-  $('ai-hours').setAttribute('aria-label', 'Tokens in each of the last 24 hours');
-  $('ai-hours').replaceChildren(...tool.hours.map((n) => {
-    const column = make('i', '');
-    column.style.height = `${n ? Math.max(12, (n / most) * 100) : 5}%`;
+  }));
+  $('limits').dataset.tool = isClaude ? 'claude' : 'codex';
+  const limits = tool?.limits ?? [];
+  const tokens = [meter('5 hours', short(tool?.five ?? 0), null), meter('7 days', short(tool?.week ?? 0), null)];
+  $('ai-limits').replaceChildren(...(limits.length ? limits.map(limitMeter) : [make('span', 'label', 'Tokens used'), ...tokens]));
+  $('check-limits').hidden = !isClaude || !chatReady;
+  $('check-limits').textContent = limits.length ? 'Check again' : 'Check my limits';
+  $('check-limits').title = 'Sends one tiny message with Claude Code on this PC';
+  $('ai-count').textContent = tool ? `${tool.sessions.length} today` : '';
+  $('ai-empty').hidden = Boolean(tool?.sessions.length);
+  $('ai-empty').textContent = tool ? 'No sessions in the last 24 hours.' : 'Use Claude Code or Codex on this PC and its sessions appear here.';
+  $('ai-sessions').replaceChildren(...(tool?.sessions ?? []).map(sessionRow));
+  const hours = tool?.hours ?? [];
+  const most = Math.max(1, ...hours);
+  $('ai-hours').hidden = $('ai-hours-label').hidden = !hours.length;
+  $('ai-hours').setAttribute('aria-label', `Tokens in each of the last 24 hours. Now: ${short(hours.at(-1) ?? 0)}. Most in one hour: ${short(most)}.`);
+  $('ai-hours').replaceChildren(...hours.map((n, i) => {
+    const column = make('span', '');
+    const fill = make('i', n ? '' : 'none');
+    fill.style.height = `${n ? Math.max(14, (n / most) * 100) : 7}%`;
+    column.append(fill);
+    const ago = 23 - i;
+    column.addEventListener('pointerenter', () => { $('ai-hour').textContent = `${short(n)} tokens, ${ago ? `${ago} h ago` : 'this hour'}`; });
+    column.addEventListener('pointerleave', () => { $('ai-hour').textContent = ''; });
     return column;
   }));
 }
@@ -296,6 +379,96 @@ async function readUsage() {
   try { tools = await island.usage(); showUsage(); } catch (err) { console.warn(err); }
   if (usageTimer) usageTimer = setTimeout(readUsage, 5000);
 }
+$('check-limits').addEventListener('click', async () => {
+  $('check-limits').disabled = true;
+  $('check-limits').textContent = 'Checking…';
+  const problem = await island.checkLimits();
+  $('check-limits').disabled = false;
+  if (problem) flash(problem, 3000);
+  tools = await island.usage();
+  showUsage();
+});
+
+/* ---------- Chat ---------- */
+// Runs the Claude Code that is installed on this PC, which signs in by itself.
+let chatReady = false;
+let answer = null; // the reply being written
+
+const chatInfo = () => {
+  $('chat-info').textContent = chatReady ? 'Uses Claude Code on this PC and your own plan. It cannot open files here.'
+    : 'Chat needs Claude Code on this PC. Install it, sign in once by running "claude" in a terminal, then come back.';
+  $('chat-ideas').hidden = $('chat-form').hidden = !chatReady;
+  $('open-claude').hidden = chatReady;
+};
+
+async function findClaude() {
+  if (!chatReady && island.chatReady) chatReady = await island.chatReady();
+  chatInfo();
+}
+
+function chatButtons() {
+  $('chat-start').hidden = Boolean($('chat-log').childElementCount);
+  $('chat-new').hidden = !$('chat-log').childElementCount;
+  $('chat-send').classList.toggle('stop', Boolean(answer));
+  $('chat-send').title = answer ? 'Stop' : 'Send';
+  $('chat-send').setAttribute('aria-label', answer ? 'Stop' : 'Send');
+}
+
+function ask(text, copied = false) {
+  if (answer || !text.trim()) return;
+  $('chat-log').append(make('div', 'mine', copied ? `${text}\n(the text I copied last)` : text));
+  const box = make('div', 'theirs waiting');
+  const words = make('p', '');
+  box.append(words);
+  answer = { box, words };
+  $('chat-log').append(box);
+  $('chat-log').scrollTop = 1e6;
+  chatButtons();
+  island.ask(text, copied, $('chat-log').childElementCount === 2);
+}
+
+function finishAnswer(problem) {
+  const { box, words } = answer;
+  answer = null;
+  box.classList.remove('waiting');
+  if (problem) {
+    box.classList.add('problem');
+    words.textContent += `${words.textContent ? '\n\n' : ''}${problem}`;
+  } else {
+    const copy = make('button', 'copy-answer', 'Copy');
+    copy.addEventListener('click', async () => { await island.copyText(words.textContent); copy.textContent = 'Copied'; });
+    box.append(copy);
+  }
+  $('chat-log').scrollTop = 1e6;
+  chatButtons();
+  if (!open && !problem) flash('Claude replied', 3000);
+}
+
+island.onChat?.((event) => {
+  if (!answer) return;
+  if (event.text) {
+    const log = $('chat-log');
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    answer.box.classList.remove('waiting');
+    answer.words.append(event.text); // as text, never run as HTML
+    if (atEnd) log.scrollTop = 1e6;
+  }
+  if (event.done) finishAnswer(event.problem);
+});
+$('chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (answer) { island.stopChat(); return; }
+  ask($('chat-text').value);
+  $('chat-text').value = '';
+});
+$('chat-new').addEventListener('click', () => {
+  if (answer) island.stopChat();
+  answer = null;
+  $('chat-log').replaceChildren();
+  chatButtons();
+});
+for (const button of document.querySelectorAll('[data-ask]')) button.addEventListener('click', () => ask(button.dataset.ask, true));
+$('open-claude').addEventListener('click', () => island.openClaude());
 
 /* ---------- Music and battery ---------- */
 $('media').hidden = !island.media;
@@ -315,22 +488,29 @@ navigator.getBattery?.().then((battery) => {
 }).catch(() => {});
 
 /* ---------- Settings ---------- */
-let startedLow = false;
 function showPower(power) {
-  document.documentElement.classList.toggle('low', power === 'low');
+  const low = power === 'low';
+  document.documentElement.classList.toggle('low', low);
   for (const b of document.querySelectorAll('[data-power]')) b.setAttribute('aria-pressed', b.dataset.power === power);
-  $('restart').hidden = !island.restart || (power === 'low') === startedLow;
-  $('restart').textContent = power === 'low' ? 'Restart to save more memory' : 'Restart for smoother graphics';
+  if (low) for (const canvas of el.querySelectorAll('.glass')) canvas.width = canvas.height = 0; // give the memory back
+  else lookBehind();
 }
 for (const button of document.querySelectorAll('[data-power]')) {
   button.addEventListener('click', () => { showPower(button.dataset.power); island.setPower(button.dataset.power); });
 }
-$('restart').addEventListener('click', () => { saveNote(); island.restart(); });
+$('auto-hide').addEventListener('change', () => { autoHide = $('auto-hide').checked; tuck(); island.setAutoHide(autoHide); });
+$('startup').addEventListener('change', () => island.setStartup($('startup').checked));
 $('recording').addEventListener('change', () => island.pause(!$('recording').checked));
 $('keep-clear').addEventListener('change', () => island.setKeepClear($('keep-clear').checked));
 $('move-aside').addEventListener('change', () => island.setMoveAside($('move-aside').checked));
 $('centre').addEventListener('click', () => island.centre());
-$('quit').addEventListener('click', () => { saveNote(); island.quit(); });
+$('close').addEventListener('click', () => {
+  saveNote();
+  if (!island.hide) { island.quit(); return; }
+  setOpen(false);
+  flash('In background', 1300);
+  setTimeout(() => island.hide(), 1300);
+});
 
 /* ---------- Note ---------- */
 let noteTimer;
@@ -389,6 +569,7 @@ function tick() {
   if (timer.left > 0) return renderTimer();
   resetTimer();
   flash("Time's up", 6000);
+  island.show?.(); // also when it was closed to the background
   chime();
 }
 
@@ -417,7 +598,12 @@ island.state().then((state) => {
   $('recording').checked = !state.paused;
   $('keep-clear').checked = state.keepClear;
   $('move-aside').checked = state.moveAside;
-  startedLow = state.startedLow;
+  $('auto-hide').checked = autoHide = Boolean(state.autoHide);
+  $('startup').checked = state.startup;
+  $('startup-row').hidden = !island.setStartup;
+  $('auto-hide-row').hidden = !island.setAutoHide;
+  if (!island.hide) $('close').textContent = 'Quit';
+  tuck();
   // Until something is chosen, a PC with little memory gets the light version.
   const small = (navigator.deviceMemory ?? 8) <= 4 || navigator.hardwareConcurrency <= 2;
   if (!state.power) island.setPower(small ? 'low' : 'high');
