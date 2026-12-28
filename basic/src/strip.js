@@ -14,7 +14,8 @@ const CALLBACK_MESSAGE = 0x8000 + 0x51; // private to this window
 class Strip {
   constructor(win, { onMoved, onFullscreen, onShellRestart }) {
     this.supported = process.platform === 'win32';
-    this.active = false;
+    this.active = false; // Windows tells us about full-screen apps
+    this.held = false; // and keeps the strip clear
     if (!this.supported) return;
 
     const koffi = require('koffi');
@@ -25,6 +26,11 @@ class Strip {
     this.size = koffi.sizeof(data);
     this.message = koffi.load('shell32.dll').func('uintptr_t __stdcall SHAppBarMessage(uint32_t message, _Inout_ APPBARDATA *data)');
     this.hwnd = win.getNativeWindowHandle().readBigUInt64LE();
+    // A tool window never gets a button on the taskbar, also not after it was hidden.
+    const user = koffi.load('user32.dll');
+    const [GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW] = [-20, 0x80, 0x40000];
+    const style = user.func('int32_t __stdcall GetWindowLongW(uintptr_t h, int32_t index)')(this.hwnd, GWL_EXSTYLE);
+    user.func('int32_t __stdcall SetWindowLongW(uintptr_t h, int32_t index, int32_t value)')(this.hwnd, GWL_EXSTYLE, (style | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
 
     win.hookWindowMessage(CALLBACK_MESSAGE, (wParam, lParam) => {
       const event = wParam.readUInt32LE();
@@ -38,9 +44,9 @@ class Strip {
       if (event === ABN_FULLSCREENAPP) setImmediate(() => { if (this.active) onFullscreen(fullscreen); });
     });
     // Explorer forgets every strip when it restarts, and announces it this way.
-    const register = koffi.load('user32.dll').func('uint32_t __stdcall RegisterWindowMessageW(str16 name)');
+    const register = user.func('uint32_t __stdcall RegisterWindowMessageW(str16 name)');
     win.hookWindowMessage(register('TaskbarCreated'), () => {
-      this.active = false;
+      this.active = this.held = false;
       setTimeout(onShellRestart, 500);
     });
   }
@@ -52,11 +58,9 @@ class Strip {
   // Takes and returns real pixels. Returns where the strip starts.
   reserve({ left, top, right, height }) {
     if (!this.supported) return top;
-    if (!this.active) {
-      if (!Number(this.message(ABM_NEW, this.data()))) return top;
-      this.active = true;
-      this.current = '';
-    }
+    if (!this.active) this.listen();
+    if (!this.active) return top;
+    this.held = true;
     const data = this.data({ left, top, right, bottom: top + height });
     this.message(ABM_QUERYPOS, data); // moves it below a taskbar docked at the top
     data.rc.bottom = data.rc.top + height;
@@ -69,9 +73,17 @@ class Strip {
     return data.rc.top;
   }
 
+  // Only asks to be told about full-screen apps, without keeping any place clear.
+  listen() {
+    if (!this.supported || (this.active && !this.held)) return;
+    this.release();
+    this.active = Boolean(Number(this.message(ABM_NEW, this.data())));
+    this.current = '';
+  }
+
   release() {
     if (!this.active) return;
-    this.active = false;
+    this.active = this.held = false;
     clearTimeout(this.moved);
     this.message(ABM_REMOVE, this.data());
   }

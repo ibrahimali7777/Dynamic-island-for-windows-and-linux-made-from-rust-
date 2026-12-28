@@ -56,7 +56,7 @@ let saved;
 let strip;
 let stripTop = 0;
 let aside;
-let hiddenByUser = false;
+let closed = false; // to the background: only the small notch stays
 let hiddenByFullscreen = false;
 let drag = null;
 let lastCursor = { at: 0 };
@@ -90,7 +90,7 @@ function place() {
 function layout() {
   if (!alive()) return;
   stripTop = 0;
-  if (saved.keepClear && !saved.autoHide && !hiddenByUser) {
+  if (saved.keepClear && !saved.autoHide && !closed) {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
     // The main display always starts at 0,0 on Windows.
     const top = strip.reserve({
@@ -98,8 +98,7 @@ function layout() {
     });
     stripTop = Math.round(top / scaleFactor);
   } else {
-    strip.release();
-    hiddenByFullscreen = false; // Windows only reports this while a strip is held
+    strip.listen();
   }
   place();
 }
@@ -120,14 +119,15 @@ function panelZone() {
 
 function updateVisibility() {
   if (!alive()) return;
-  if (hiddenByUser || hiddenByFullscreen) win.hide();
+  if (hiddenByFullscreen) win.hide();
   else win.showInactive();
 }
 
-function setHidden(hidden) {
-  hiddenByUser = hidden;
+function setClosed(value) {
+  closed = value;
   layout();
   updateVisibility();
+  win.webContents.send('closed', closed);
 }
 
 function setInteractive(on) {
@@ -198,7 +198,7 @@ function checkCursor() {
 function toggle() {
   if (!alive()) return;
   hiddenByFullscreen = false;
-  if (hiddenByUser) setHidden(false);
+  if (closed) setClosed(false);
   else updateVisibility();
   win.webContents.send('toggle');
 }
@@ -216,9 +216,9 @@ function createTray() {
   }
   tray = new Tray(nativeImage.createFromBitmap(pixels, { width: size, height: size }));
   tray.setToolTip('Dynamic Island');
-  tray.on('click', () => setHidden(false));
+  tray.on('click', () => setClosed(false));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Show or hide', click: () => setHidden(!hiddenByUser) },
+    { label: 'Open or close', click: () => setClosed(!closed) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
@@ -253,8 +253,8 @@ function handleMessages() {
   });
   handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });
   handle('startup', (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on), name: STARTUP }); });
-  listen('hide', () => setHidden(true));
-  listen('show', () => { if (hiddenByUser) setHidden(false); });
+  listen('hide', () => setClosed(true));
+  listen('show', () => { if (closed) setClosed(false); });
   handle('glass', () => {
     const { scaleFactor } = screen.getPrimaryDisplay();
     const b = win.getBounds();
@@ -385,10 +385,10 @@ app.whenReady().then(() => {
   screen.on('display-metrics-changed', () => { if (alive()) win.webContents.send('desktop'); });
   screen.on('display-added', layout);
   screen.on('display-removed', layout);
-  // Closing only hides it. "Quit" is in the menu of its icon near the clock.
+  // Closing leaves the small notch. "Quit" is in the menu of its icon near the clock.
   win.on('query-session-end', () => { quitting = true; });
   win.on('close', (e) => {
-    if (!quitting) { e.preventDefault(); setHidden(true); return; }
+    if (!quitting) { e.preventDefault(); setClosed(true); return; }
     strip.release();
     aside.putBack();
     chat.stop();
@@ -403,7 +403,7 @@ app.whenReady().then(() => {
 // Starting it again shows it, and `--quit` ends it, for installers and scripts.
 app.on('second-instance', (_e, args) => {
   if (args.includes('--quit')) app.quit();
-  else if (alive()) setHidden(false);
+  else if (alive()) setClosed(false);
 });
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => app.quit());

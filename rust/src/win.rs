@@ -53,6 +53,11 @@ struct Hook {
 unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, data: usize) -> LRESULT {
     // SAFETY: `watch` leaks this Hook, so it lives as long as the program.
     let hook = unsafe { &*(data as *const Hook) };
+    if msg == WM_STYLECHANGING && w.0 as i32 == GWL_EXSTYLE.0 {
+        // SAFETY: Windows passes a STYLESTRUCT with this message, to be changed here.
+        let style = unsafe { &mut *(l.0 as *mut STYLESTRUCT) };
+        style.styleNew = off_the_taskbar(style.styleNew);
+    }
     let event = match msg {
         WM_CLIPBOARDUPDATE => Some(Event::Clipboard),
         WM_HOTKEY => Some(Event::Hotkey),
@@ -68,6 +73,11 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM,
         let _ = hook.events.send(event);
     }
     unsafe { DefSubclassProc(hwnd, msg, w, l) }
+}
+
+/// A tool window never gets a button on the taskbar, also not after it was hidden.
+fn off_the_taskbar(style: u32) -> u32 {
+    (style | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0
 }
 
 fn show_message() -> u32 {
@@ -133,6 +143,10 @@ pub fn watch(hwnd: HWND, events: Sender<Event>) -> Result<()> {
         let hook = Hook { events, taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")), show: show_message(), quit: quit_message() };
         let data = Box::into_raw(Box::new(hook)) as usize;
         SetWindowSubclass(hwnd, Some(on_message), SUBCLASS_ID, data).ok()?;
+        // The taskbar only looks again when the window appears.
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE));
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         AddClipboardFormatListener(hwnd)?;
         if RegisterHotKey(Some(hwnd), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE.0.into()).is_err() {
             eprintln!("Ctrl+Shift+Space is already used by another app.");
@@ -217,7 +231,8 @@ pub fn write_clipboard(owner: HWND, text: &str) -> Result<()> {
 
 #[derive(Default)]
 pub struct Strip {
-    active: bool,
+    active: bool, // Windows tells us about full-screen apps
+    held: bool, // and keeps the strip clear
     current: RECT,
 }
 
@@ -237,12 +252,12 @@ impl Strip {
     /// Returns where the strip starts, in real pixels.
     pub fn reserve(&mut self, hwnd: HWND, screen: RECT, height: i32) -> i32 {
         if !self.active {
-            if Self::send(hwnd, ABM_NEW, RECT::default()).0 == 0 {
-                return screen.top;
-            }
-            self.active = true;
-            self.current = RECT::default();
+            self.listen(hwnd);
         }
+        if !self.active {
+            return screen.top;
+        }
+        self.held = true;
         // Windows moves the wish below a taskbar docked at the top.
         let wish = RECT { bottom: screen.top + height, ..screen };
         let (_, mut rc) = Self::send(hwnd, ABM_QUERYPOS, wish);
@@ -255,7 +270,18 @@ impl Strip {
         rc.top
     }
 
+    /// Only asks to be told about full-screen apps, without keeping any place clear.
+    pub fn listen(&mut self, hwnd: HWND) {
+        if self.active && !self.held {
+            return;
+        }
+        self.release(hwnd);
+        self.active = Self::send(hwnd, ABM_NEW, RECT::default()).0 != 0;
+        self.current = RECT::default();
+    }
+
     pub fn release(&mut self, hwnd: HWND) {
+        self.held = false;
         if self.active {
             self.active = false;
             Self::send(hwnd, ABM_REMOVE, RECT::default());
@@ -265,6 +291,7 @@ impl Strip {
     /// Explorer forgets every strip when it restarts.
     pub fn forget(&mut self) {
         self.active = false;
+        self.held = false;
     }
 }
 

@@ -9,6 +9,7 @@ let hoverTimer;
 let dragging = false;
 let hovering = false;
 let autoHide = false;
+let closed = false; // to the background
 let covered = false;
 
 function render() {
@@ -88,9 +89,16 @@ island.onToggle(() => {
 });
 
 // The island slides up and leaves a small notch when another window is right behind
-// it, so tabs can be seen, or always when that is chosen in Settings.
-const tuck = () => document.body.classList.toggle('tucked', covered || autoHide);
+// it, so tabs can be seen, and also after it was closed or when that is chosen in
+// Settings.
+const tuck = () => document.body.classList.toggle('tucked', covered || autoHide || closed);
 island.onCovered((value) => { covered = Boolean(value); tuck(); });
+island.onClosed?.((value) => {
+  closed = Boolean(value);
+  if (closed) setOpen(false);
+  $('close').textContent = closed ? 'Bring the pill back' : 'Close, keep running';
+  tuck();
+});
 
 /* ---------- Glass ---------- */
 let lookedAt = -Infinity;
@@ -608,9 +616,9 @@ $('centre').addEventListener('click', () => island.centre());
 $('close').addEventListener('click', () => {
   saveNote();
   if (!island.hide) { island.quit(); return; }
-  setOpen(false);
+  if (closed) { island.show(); return; }
+  island.hide();
   flash('In background', 1300);
-  setTimeout(() => island.hide(), 1300);
 });
 
 /* ---------- Note ---------- */
@@ -671,7 +679,6 @@ function tick() {
   if (timer.left > 0) return renderTimer();
   resetTimer();
   flash("Time's up", 6000);
-  island.show?.(); // also when it was closed to the background
   chime();
 }
 

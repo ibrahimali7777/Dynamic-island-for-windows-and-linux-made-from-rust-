@@ -15,6 +15,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -223,12 +224,29 @@ do { # include the helper programs it started
 } while ($procs.Count -gt $count)
 $net = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $procs })
 Check 'no network connections' ($net.Count -eq 0) "$($net.Count) found"
-# Closing it only hides it, and starting it again brings it back.
-[W]::PostMessage($island, 0x10, 0, 0) | Out-Null
+# Closing it the way the taskbar does leaves the notch, and starting it again brings the pill back.
+[W]::PostMessage($island, 0x112, 0xF060, 0) | Out-Null
 Start-Sleep 2
-Check 'closing keeps it working in the background' (-not $app.HasExited -and -not [W]::IsWindowVisible($island) -and [W]::Top() -eq $before) "running: $(-not $app.HasExited), work area starts at $([W]::Top())"
+Shot 'windows-9-closed'
+Check 'closing leaves the notch, working in the background' (-not $app.HasExited -and [W]::Top() -eq $before -and (Light ($mid + 20) ($before + 4)) -lt 0.1 -and (Light $mid ($before + 20)) -gt 0.5) "running: $(-not $app.HasExited), work area starts at $([W]::Top()), brightness $(Light ($mid + 20) ($before + 4)) and below it $(Light $mid ($before + 20))"
+[W]::SetCursorPos($mid, $before + 3) | Out-Null
+$opened = Until { (Light ($mid - 150) 233) -lt 0.2 }
+Check 'the notch opens it after closing' ($opened -ge 0) "after $opened s"
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Sleep 2
+$full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
+Start-Sleep 5
+$covered = [W]::FindWindow([NullString]::Value, 'FullTest')
+[W]::SetForegroundWindow($covered) | Out-Null
+$gone = Until { -not [W]::IsWindowVisible($island) } 3
+Check 'the notch hides for full-screen apps too' ($gone -ge 0) "after $gone s"
+Stop-Process -Id $full.Id
+$back = Until { [W]::IsWindowVisible($island) } 4
+Check 'the notch comes back afterwards' ($back -ge 0) "after $back s"
+$style = [W]::GetWindowLong($island, -20)
+Check 'it has no button on the taskbar' (($style -band 0x80) -and -not ($style -band 0x40000)) ('style {0:x}' -f $style)
 Start-Process $exe
-$back = Until { [W]::IsWindowVisible($island) }
+$back = Until { [W]::Top() -ge $before + 36 }
 Check 'starting it again brings it back' ($back -ge 0 -and -not $app.HasExited) "after $back s"
 Start-Sleep 2
 $main = Get-Process -Id $app.Id

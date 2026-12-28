@@ -241,14 +241,20 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.equal(online, false);
   assert.equal(await page.evaluate(() => window.open('https://example.com')), null);
   at('closing');
-  // Closing keeps it working in the background; only Quit ends it.
-  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+  // Closing leaves the notch, and it keeps working in the background; only Quit ends it.
+  const pill = (shown) => page.waitForFunction((want) => (document.getElementById('island').getBoundingClientRect().top >= 0) === want
+    && (getComputedStyle(document.getElementById('handle')).opacity === '0') === want, shown);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  assert.equal(await visible(), false);
-  await copy('copied while closed'); await page.waitForTimeout(600);
+  await pill(false);
+  assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()));
+  await copy('copied while closed'); await state('message'); await page.waitForSelector('#island:not([data-state="message"])');
+  await pill(false);
+  await page.mouse.move(250, 4); await state('open'); // the notch opens it
+  await page.mouse.move(250, 290); await page.waitForSelector('#island:not([data-state="open"])');
+  await pill(false);
   assert.ok(await page.evaluate(() => window.island.search('copied while closed').then((r) => r.length === 1)));
   await app.evaluate(({ app: a }) => a.emit('second-instance', {}, []));
-  assert.equal(await visible(), true);
+  await pill(true);
   await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 50); });
   await app.waitForEvent('close');
 

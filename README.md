@@ -22,7 +22,7 @@
 - **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, glide aside while the panel is open.
 - **Hides as a small notch.** If a window sits right under the pill, it slides up into a tiny black notch so you can see your tabs. Turn on **Hide at the top until I point there** in Settings to keep it that way.
 - **For slow and fast PCs.** Choose **Low-end** in Settings for a plain black look with short, simple movements, or **High-end** for the glass look and full animations.
-- **Works in the background.** Closing it only hides it. Click its icon near the clock to bring it back, or right-click that icon to quit.
+- **Works in the background.** Closing it leaves only the small notch, and it keeps running. Click its icon near the clock to bring the pill back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
 - **Private.** The app makes no internet connections itself. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text stays in memory; pins, folders and your note are encrypted for your Windows user.
 

@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('island', {
   onToggle: on('toggle'),
   onCursor: on('cursor'),
   onCovered: on('covered'),
+  onClosed: on('closed'),
   onDesktop: on('desktop'),
   onChat: on('chat'),
 });

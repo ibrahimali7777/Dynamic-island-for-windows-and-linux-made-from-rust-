@@ -63,7 +63,7 @@ struct Island {
     strip: Strip,
     strip_top: i32,
     drag: Option<(i32, f64)>,
-    hidden_by_user: bool,
+    closed: bool, // to the background: only the small notch stays
     hidden_by_fullscreen: bool,
     previous_window: usize,
     events: Sender<Event>,
@@ -104,7 +104,7 @@ impl Island {
             strip: Strip::default(),
             strip_top: 0,
             drag: None,
-            hidden_by_user: false,
+            closed: false,
             hidden_by_fullscreen: false,
             previous_window: 0,
             events,
@@ -134,25 +134,25 @@ impl Island {
     }
 
     fn layout(&mut self, window: HWND) {
-        if self.saved.keep_clear && !self.saved.auto_hide && !self.hidden_by_user {
+        if self.saved.keep_clear && !self.saved.auto_hide && !self.closed {
             let height = (STRIP * win::scale(window)).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
-            self.strip.release(window);
+            self.strip.listen(window);
             self.strip_top = win::screen().top;
-            self.hidden_by_fullscreen = false; // Windows only reports this while a strip is held
         }
         self.place(window);
     }
 
     fn update_visibility(&self, window: HWND) {
-        win::show(window, !self.hidden_by_user && !self.hidden_by_fullscreen);
+        win::show(window, !self.hidden_by_fullscreen);
     }
 
-    fn set_hidden(&mut self, window: HWND, hidden: bool) {
-        self.hidden_by_user = hidden;
+    fn set_closed(&mut self, page: &impl Emitter<tauri::Wry>, window: HWND, closed: bool) {
+        self.closed = closed;
         self.layout(window);
         self.update_visibility(window);
+        let _ = page.emit("closed", (closed,));
     }
 }
 
@@ -276,8 +276,8 @@ fn set_startup(on: bool) {
 #[tauri::command]
 fn set_hidden(window: WebviewWindow, island: Shared, on: bool) {
     let mut island = lock(&island);
-    if let Some(hwnd) = hwnd(&window).filter(|_| island.hidden_by_user != on) {
-        island.set_hidden(hwnd, on);
+    if let Some(hwnd) = hwnd(&window).filter(|_| island.closed != on) {
+        island.set_closed(&window, hwnd, on);
     }
 }
 
@@ -512,8 +512,8 @@ fn on_event(app: &AppHandle, event: Event) {
         },
         Event::Hotkey => {
             island.hidden_by_fullscreen = false;
-            if island.hidden_by_user {
-                island.set_hidden(hwnd, false);
+            if island.closed {
+                island.set_closed(&window, hwnd, false);
             } else {
                 island.update_visibility(hwnd);
             }
@@ -524,7 +524,7 @@ fn on_event(app: &AppHandle, event: Event) {
             let _ = window.emit("desktop", ());
         }
         Event::Fullscreen(on) => {
-            island.hidden_by_fullscreen = on && island.saved.keep_clear;
+            island.hidden_by_fullscreen = on;
             island.update_visibility(hwnd);
         }
         Event::ShellRestarted => {
@@ -532,7 +532,7 @@ fn on_event(app: &AppHandle, event: Event) {
             island.layout(hwnd);
         }
         Event::Open(_) => {} // handled by `watch`
-        Event::Show => island.set_hidden(hwnd, false),
+        Event::Show => island.set_closed(&window, hwnd, false),
         Event::Quit => app.exit(0),
     }
 }
@@ -615,7 +615,7 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
 
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[
-        &MenuItem::with_id(app, "show", "Show or hide", true, None::<&str>)?,
+        &MenuItem::with_id(app, "show", "Open or close", true, None::<&str>)?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
     ])?;
@@ -627,8 +627,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         let state = app.state::<Mutex<Island>>();
         let mut island = lock(&state);
         if event.id() == "show" {
-            let hidden = !island.hidden_by_user;
-            island.set_hidden(hwnd, hidden);
+            let closed = !island.closed;
+            island.set_closed(app, hwnd, closed);
         }
     });
     tray = tray.on_tray_icon_event(|tray, event| {
@@ -704,12 +704,12 @@ pub fn run() {
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
             set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest
         ])
-        // Closing only hides it. "Quit" is in the menu of its icon near the clock.
+        // Closing leaves the small notch. "Quit" is in the menu of its icon near the clock.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if let Ok(hwnd) = window.hwnd() {
-                    lock(&window.state::<Mutex<Island>>()).set_hidden(hwnd, true);
+                    lock(&window.state::<Mutex<Island>>()).set_closed(window, hwnd, true);
                 }
             }
         })
