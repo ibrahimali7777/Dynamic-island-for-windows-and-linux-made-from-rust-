@@ -383,8 +383,6 @@ app.whenReady().then(() => {
   screen.on('display-metrics-changed', () => { if (alive()) win.webContents.send('desktop'); });
   screen.on('display-added', layout);
   screen.on('display-removed', layout);
-  // Starting it again shows it, and `--quit` ends it, for installers and scripts.
-  app.on('second-instance', (_e, args) => { if (args.includes('--quit')) app.quit(); else setHidden(false); });
   // Closing only hides it. "Quit" is in the menu of its icon near the clock.
   win.on('query-session-end', () => { quitting = true; });
   win.on('close', (e) => {
@@ -400,5 +398,10 @@ app.whenReady().then(() => {
   });
 });
 
+// Starting it again shows it, and `--quit` ends it, for installers and scripts.
+app.on('second-instance', (_e, args) => {
+  if (args.includes('--quit')) app.quit();
+  else if (alive()) setHidden(false);
+});
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => app.quit());

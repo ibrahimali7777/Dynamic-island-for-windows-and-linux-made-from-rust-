@@ -29,12 +29,13 @@ foreach ($i in 1..$Times) {
   do { Start-Sleep -Milliseconds 50; $h = [Q]::FindWindow([NullString]::Value, 'Dynamic Island') } while ($h -eq 0 -and $t.Elapsed.TotalSeconds -lt 30)
   Start-Sleep -Milliseconds (1000 + (Get-Random -Maximum 300))
   if ($i % 2) { [Windows.Forms.Clipboard]::SetText("quit $i"); Start-Sleep -Milliseconds (Get-Random -Maximum 300) }
-  Start-Process $path -ArgumentList '--quit' -Wait
   $t.Restart()
+  Start-Process $path -ArgumentList '--quit' -Wait
+  $asked = $t.Elapsed.TotalSeconds
   $gone = $p.WaitForExit(3000)
-  while ((Get-Process $name -ErrorAction SilentlyContinue) -and $t.Elapsed.TotalSeconds -lt 3) { Start-Sleep -Milliseconds 20 }
+  while ((Get-Process $name -ErrorAction SilentlyContinue) -and $t.Elapsed.TotalSeconds -lt $asked + 3) { Start-Sleep -Milliseconds 20 }
   $left = @(Get-Process $name -ErrorAction SilentlyContinue)
-  if ($gone -and $left.Count -eq 0) { $times_ms += [int]$t.Elapsed.TotalMilliseconds; continue }
+  if ($gone -and $left.Count -eq 0 -and $asked -lt 10) { $times_ms += [int]$t.Elapsed.TotalMilliseconds; continue }
   $slow++
   Write-Host "SLOW on try $i. Main process gone: $gone, exit code: $(if ($gone) { $p.ExitCode }). Still running:"
   $left | ForEach-Object { Write-Host "  $($_.Id) $((Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)").CommandLine)" }

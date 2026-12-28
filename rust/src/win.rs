@@ -98,14 +98,34 @@ pub fn press_media_key(name: &str) {
 /// Returns false if a copy is already open, after asking it to appear. Starting the app
 /// with `--quit` ends that copy instead, for installers and scripts.
 pub fn first_copy() -> bool {
-    let quit = std::env::args().any(|a| a == "--quit");
-    // The handle stays open on purpose: Windows closes it when the app ends.
-    let running = unsafe { CreateMutexW(None, false, w!("DynamicIslandRustRunning")).is_ok() && GetLastError() == ERROR_ALREADY_EXISTS };
-    if running {
-        let message = if quit { quit_message() } else { show_message() };
+    let open = || unsafe {
+        let mutex = CreateMutexW(None, false, w!("DynamicIslandRustRunning"));
+        (GetLastError() == ERROR_ALREADY_EXISTS, mutex)
+    };
+    let ask = |message| {
         let _ = unsafe { PostMessageW(Some(HWND_BROADCAST), message, WPARAM(0), LPARAM(0)) };
+    };
+    if std::env::args().any(|a| a == "--quit") {
+        // A copy that is still starting cannot hear this yet, so ask until it is gone.
+        for _ in 0..100 {
+            let (running, mutex) = open();
+            if let Ok(mutex) = mutex {
+                let _ = unsafe { CloseHandle(mutex) };
+            }
+            if !running {
+                break;
+            }
+            ask(quit_message());
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        return false;
     }
-    !running && !quit
+    // This handle stays open on purpose: Windows closes it when the app ends.
+    let (running, _mutex) = open();
+    if running {
+        ask(show_message());
+    }
+    !running
 }
 
 pub fn watch(hwnd: HWND, events: Sender<Event>) -> Result<()> {
