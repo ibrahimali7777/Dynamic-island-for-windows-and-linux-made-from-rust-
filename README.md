@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="The island open on the Home page, showing a focus timer, folders and recently copied text" width="820">
+<img src="docs/banner.jpg" alt="The island open on the Home page, showing a focus timer, folders, recently copied text and music buttons" width="820">
 
 # Dynamic Island for Windows
 
@@ -24,9 +24,9 @@
 
 <img src="docs/states.png" alt="The pill resting, showing Copied, and counting down" width="820">
 
-| Clipboard | Folders | Timer |
+| Clipboard | AI usage | Folders |
 |---|---|---|
-| <img src="docs/clipboard.jpg" alt="Clipboard history with search"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts"> | <img src="docs/timer.jpg" alt="Focus timer"> |
+| <img src="docs/clipboard.jpg" alt="Clipboard history with search"> | <img src="docs/ai-usage.jpg" alt="Claude Code sessions with progress bars and token counts"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts"> |
 
 ## Which file do I need?
 
