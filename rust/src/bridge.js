@@ -26,7 +26,7 @@
     setInteractive: (on) => call('set_interactive', { on }),
     focus: () => call('focus'),
     blur: () => call('blur'),
-    dragStart: () => call('drag_start'),
+    dragStart: (x) => call('drag_start', { x }),
     dragMove: () => call('drag_move'),
     dragEnd: () => call('drag_end'),
     onCopied: on('copied'),

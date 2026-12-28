@@ -79,7 +79,7 @@ $('bar').addEventListener('pointerdown', (e) => {
   dragging = true;
   clearTimeout(hoverTimer);
   $('bar').setPointerCapture(e.pointerId);
-  island.dragStart();
+  island.dragStart(e.clientX);
 });
 $('bar').addEventListener('pointermove', () => { if (dragging) island.dragMove(); });
 $('bar').addEventListener('lostpointercapture', () => {

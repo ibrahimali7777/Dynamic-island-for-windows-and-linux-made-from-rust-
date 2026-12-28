@@ -245,8 +245,10 @@ function handleMessages() {
   listen('focus', () => win.focus());
   listen('blur', () => win.blur());
 
-  listen('drag-start', () => {
-    drag = { cursorX: screen.getCursorScreenPoint().x, position: saved.position };
+  // `x` is where the page was pressed; the mouse may have moved on since.
+  listen('drag-start', (x) => {
+    if (!Number.isFinite(x)) return;
+    drag = { cursorX: win.getBounds().x + x, position: saved.position };
   });
   listen('drag-move', () => {
     if (!drag) return;

@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('island', {
   setInteractive: (value) => ipcRenderer.send('interactive', value),
   focus: () => ipcRenderer.send('focus'),
   blur: () => ipcRenderer.send('blur'),
-  dragStart: () => ipcRenderer.send('drag-start'),
+  dragStart: (x) => ipcRenderer.send('drag-start', x),
   dragMove: () => ipcRenderer.send('drag-move'),
   dragEnd: () => ipcRenderer.send('drag-end'),
   onCopied: on('copied'),

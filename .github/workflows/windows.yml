@@ -35,9 +35,6 @@ jobs:
       - name: Quit test
         if: ${{ !cancelled() }}
         run: ./test/quit.ps1 -Setup dist/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe' -Times 12
-      - name: Drag test
-        if: ${{ !cancelled() }}
-        run: ./test/drag.ps1 -Setup dist/Dynamic-Island-Setup.exe -Exe 'Programs\dynamic-island-basic\Dynamic Island.exe'
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ./test/scan.ps1 -File dist/Dynamic-Island-Setup.exe
@@ -98,15 +95,29 @@ jobs:
       - name: Quit test
         if: ${{ !cancelled() }}
         run: ../basic/test/quit.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe' -Times 12
-      - name: Drag test
-        if: ${{ !cancelled() }}
-        run: ../basic/test/drag.ps1 -Setup dist/Dynamic-Island-Rust-Setup.exe -Exe 'Dynamic Island Rust\dynamic-island-rust.exe'
       - name: Virus scan
         if: ${{ !cancelled() }}
         run: ../basic/test/scan.ps1 -File dist/Dynamic-Island-Rust-Setup.exe
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: shots-rust, path: rust/shots }
+  drag:
+    needs: [build, rust]
+    runs-on: windows-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+        app:
+          - { name: setup, file: Dynamic-Island-Setup.exe, exe: 'Programs\dynamic-island-basic\Dynamic Island.exe' }
+          - { name: setup-rust, file: Dynamic-Island-Rust-Setup.exe, exe: 'Dynamic Island Rust\dynamic-island-rust.exe' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: '${{ matrix.app.name }}', path: got }
+      - shell: pwsh
+        run: ./basic/test/drag.ps1 -Setup got/${{ matrix.app.file }} -Exe '${{ matrix.app.exe }}' -Times 24
   clamav:
     needs: [build, rust]
     runs-on: ubuntu-latest

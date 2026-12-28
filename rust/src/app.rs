@@ -320,10 +320,13 @@ fn blur(window: WebviewWindow, island: Shared) {
     }
 }
 
+/// `x` is where the page was pressed; the mouse may have moved on since.
 #[tauri::command]
-fn drag_start(island: Shared) {
+fn drag_start(window: WebviewWindow, island: Shared, x: f64) {
+    let Some(hwnd) = hwnd(&window) else { return };
+    let Some(b) = win::bounds(hwnd) else { return };
     let mut island = lock(&island);
-    island.drag = Some((win::cursor().x, island.saved.position));
+    island.drag = Some((b.left + (x * win::scale(hwnd)).round() as i32, island.saved.position));
 }
 
 #[tauri::command]
