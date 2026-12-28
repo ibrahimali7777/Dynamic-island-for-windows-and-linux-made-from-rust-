@@ -10,6 +10,7 @@ public static class S {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   static IntPtr dc = GetDC(IntPtr.Zero);
   public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 95 && (c >> 8 & 255) < 95 && (c >> 16 & 255) < 95; }
 }
@@ -83,7 +84,9 @@ foreach ($round in 1..2) {
     $before = & $cpu
     Start-Sleep 15
     $a.Cpu += ((& $cpu) - $before) / 15000 * 100
-    $a.Memory += (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+    $parts = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids
+    $a.Memory += ($parts | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+    Write-Host "$($a.Name), high-end: $(($parts | ForEach-Object { '{0} {1:n1}' -f $_.Name, ($_.WorkingSetPrivate / 1MB) }) -join ', ')"
     # This spot is dark only while the island is stretched for "Copied"; its text ends before it.
     foreach ($i in 1..8) {
       Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
@@ -95,6 +98,26 @@ foreach ($round in 1..2) {
     Start-Sleep 3
     Close-App $a
   }
+}
+# Low-end mode, switched on by clicking it in Settings, and measured the same way.
+function Click($x, $y) { [S]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [S]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [S]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 800 }
+foreach ($a in $apps) {
+  Open $a | Out-Null
+  [S]::SetCursorPos($mid, 20) | Out-Null
+  Start-Sleep 1
+  Click ($mid + 200) 27
+  Click ($mid + 100) 168
+  Click ($mid + 30) 202
+  [S]::SetCursorPos(5, 700) | Out-Null
+  if (-not $a.Process.WaitForExit(10000)) { throw "$($a.Name) did not restart" }
+  Start-Sleep 28
+  $running = @(Get-CimInstance Win32_Process -Filter "Name='$($a.Exe)'")
+  $a.Process = Get-Process -Id (@($running | Where-Object { $_.ParentProcessId -notin $running.ProcessId })[0].ProcessId)
+  $ids = Family $a.Process.Id
+  $parts = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object IDProcess -in $ids
+  $a.Low = ($parts | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+  Write-Host "$($a.Name), low-end: $(($parts | ForEach-Object { '{0} {1:n1}' -f $_.Name, ($_.WorkingSetPrivate / 1MB) }) -join ', ')"
+  Close-App $a
 }
 $logic = @{ Basic = (node bench/history.js | ConvertFrom-Json); Rust = (& ./got/bench-tool/bench.exe | ConvertFrom-Json) }
 
@@ -108,6 +131,7 @@ $rows = foreach ($a in $apps) {
     'Search 100 long items (microseconds)' = $logic[$a.Name].searchMicros
     'Add an item (microseconds)' = $logic[$a.Name].addMicros
     'Memory at rest (MB)' = ($a.Memory | Measure-Object -Average).Average
+    'Memory at rest, low-end mode (MB)' = $a.Low
     'Processor at rest (% of one core)' = ($a.Cpu | Measure-Object -Average).Average
     'Installer (MB)' = $a.SetupMB
     'Installed (MB)' = $a.InstalledMB
