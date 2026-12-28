@@ -13,8 +13,15 @@ const launch = () => _electron.launch({
   env: { ...process.env, ISLAND_DATA_DIR: data },
 });
 
+// Never hang: say which step froze.
+let step = 'start';
+const at = (name) => { step = name; console.log(`  ${name}`); };
+setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 60_000).unref();
+
 (async () => {
+  at('launch');
   let app = await launch();
+  at('first window');
   let page = await app.firstWindow();
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -35,6 +42,7 @@ const launch = () => _electron.launch({
     };
   });
 
+  at('copying');
   await state('idle'); await shot('1-idle');
   for (const t of ['Meeting is at 5 pm tomorrow', 'https://example.com/report', '<img src=x onerror=alert(1)>', 'my-email@example.com']) {
     await copy(t); await state('message'); await page.waitForTimeout(500);
@@ -47,6 +55,7 @@ const launch = () => _electron.launch({
   await page.locator('#list li').nth(0).getByTitle('Pin').click();
   await page.waitForSelector('#list .pinned'); await shot('3-clipboard');
 
+  at('search');
   await page.fill('#search', 'MEETING');
   await page.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
   await page.click('#list .text'); await state('message');
@@ -55,6 +64,7 @@ const launch = () => _electron.launch({
 
   await page.mouse.move(240, 25); await state('open');
   await page.fill('#search', '');
+  at('pause and private copies');
   await page.click('#pause'); await copy('secret password'); await page.waitForTimeout(900);
   await page.click('#pause'); await page.waitForTimeout(600);
   assert.equal(await page.getByText('secret password').count(), 0, 'paused copies are not stored');
@@ -67,11 +77,13 @@ const launch = () => _electron.launch({
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'from a password manager');
   assert.equal(await page.getByText('from a password manager').count(), 0, 'private copies are not stored');
 
+  at('note and timer');
   await page.click('[data-tab=note]'); await page.fill('#note-text', 'Call the client'); await page.waitForTimeout(600); await shot('4-note');
   await page.click('[data-tab=timer]'); await shot('5-timer');
   await page.click('#timer-go'); await page.mouse.move(240, 470); await state('live'); await shot('6-live');
   await copy('split'); await page.waitForSelector('#bubble.split'); await shot('7-split');
 
+  at('dragging');
   // Slide the island to the right, and check it stops at the screen edge.
   const left = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().x);
   const drag = async (by) => {
@@ -87,14 +99,17 @@ const launch = () => _electron.launch({
   await drag(5000);
   assert.equal(await left(), screenWidth - 480);
 
+  at('timer end');
   // Finish the timer early by moving the page's clock forward.
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 25 * 60_000; });
   await page.getByText("Time's up").waitFor();
   assert.deepEqual(errors, []);
+  at('lockdown');
   // The page must not be able to leave, open windows or reach the internet.
   const online = await page.evaluate(() => fetch('https://example.com').then(() => true, () => false));
   assert.equal(online, false);
   assert.equal(await page.evaluate(() => window.open('https://example.com')), null);
+  at('closing');
   await app.close();
 
   if (process.platform === 'win32') {
@@ -102,6 +117,7 @@ const launch = () => _electron.launch({
     assert.ok(raw.includes('encrypted') && !raw.includes('Call the client'), 'saved data is encrypted');
   }
 
+  at('second launch');
   app = await launch(); page = await app.firstWindow();
   await page.mouse.move(240, 25); await state('open');
   await page.waitForSelector('#list li');
@@ -109,6 +125,7 @@ const launch = () => _electron.launch({
   assert.equal(kept[0], 'my-email@example.com');
   assert.ok(!kept.includes('https://example.com/report'), 'unpinned history is gone after a restart');
   assert.equal(await page.inputValue('#note-text'), 'Call the client');
+  at('second close');
   await app.close();
   fs.rmSync(data, { recursive: true, force: true });
   console.log('App test passed');

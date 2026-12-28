@@ -7,7 +7,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     defaults:
       run: { shell: pwsh, working-directory: basic }
     steps:
@@ -29,11 +29,6 @@ jobs:
           path: |
             basic/dist/Dynamic-Island-Setup.exe
             basic/dist/SHA256.txt
-      - name: App test
-        if: ${{ !cancelled() }}
-        run: |
-          npm install --no-save playwright@1.63.0
-          npm run test:app
       - name: Installed app test
         if: ${{ !cancelled() }}
         run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Setup.exe -Out shots
@@ -43,6 +38,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: shots, path: basic/shots }
+  app-test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run: { shell: pwsh, working-directory: basic }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0
+      - name: App test, repeated to catch rare freezes
+        run: |
+          foreach ($i in 1..8) {
+            Write-Host "Run $i"
+            npm run --silent test:app
+            if ($LASTEXITCODE) { exit 1 }
+          }
   clamav:
     needs: build
     runs-on: ubuntu-latest
@@ -68,7 +81,7 @@ jobs:
           echo "PASS  ClamAV caught the test file and found nothing in the app"
   # Drafts are only visible to the owner until someone publishes them.
   draft:
-    needs: [build, clamav]
+    needs: [build, app-test, clamav]
     runs-on: ubuntu-latest
     permissions:
       contents: write
