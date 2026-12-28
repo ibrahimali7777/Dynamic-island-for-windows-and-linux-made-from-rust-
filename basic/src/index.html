@@ -6,8 +6,10 @@
   <title>Dynamic Island</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="tucked">
-  <div id="handle" aria-hidden="true"></div>
+<body>
+  <div id="handle" aria-hidden="true">
+    <svg viewBox="0 0 76 13"><path d="M0-1V0c3.300 0 5 1.600 5 4.700v.7C5 9.800 7.500 12 11.800 12h52.400C68.500 12 71 9.800 71 5.400v-.7C71 1.600 72.700 0 76 0v-1z"/><circle class="camera" cx="38" cy="5.400" r="1.900"/><circle class="lens-light" cx="38.500" cy="4.900" r=".7"/></svg>
+  </div>
   <main id="island" data-state="idle">
     <div class="skin" data-for="idle"><canvas class="glass"></canvas></div>
     <div class="skin" data-for="live"><canvas class="glass"></canvas></div>
@@ -132,10 +134,10 @@
             <button data-power="high" title="Glass and full animations">High-end</button>
           </span>
         </div>
-        <label class="setting" id="auto-hide-row">Rest as a small notch<input type="checkbox" role="switch" id="auto-hide"></label>
         <label class="setting">Save what I copy<input type="checkbox" role="switch" id="recording"></label>
-        <label class="setting" id="keep-clear-row">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
+        <label class="setting">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
         <label class="setting">Move windows aside when it opens<input type="checkbox" role="switch" id="move-aside"></label>
+        <label class="setting" id="auto-hide-row">Hide at the top until I point there<input type="checkbox" role="switch" id="auto-hide"></label>
         <label class="setting" id="startup-row">Start with Windows<input type="checkbox" role="switch" id="startup"></label>
         <div class="row">
           <button id="centre">Move to centre</button>

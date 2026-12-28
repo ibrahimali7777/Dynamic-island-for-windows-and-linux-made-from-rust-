@@ -90,7 +90,7 @@ function place() {
 function layout() {
   if (!alive()) return;
   stripTop = 0;
-  if (saved.keepClear && !saved.notch && !hiddenByUser) {
+  if (saved.keepClear && !saved.autoHide && !hiddenByUser) {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
     // The main display always starts at 0,0 on Windows.
     const top = strip.reserve({
@@ -243,7 +243,7 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.notch, power: saved.power, startup: startup() }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, startup: startup() }));
   handle('usage', () => usage.read());
   listen('media', (name) => media(name));
   handle('power', (value) => {
@@ -251,7 +251,7 @@ function handleMessages() {
     saved.power = value;
     save();
   });
-  handle('auto-hide', (on) => { saved.notch = Boolean(on); layout(); save(); });
+  handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });
   handle('startup', (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on), name: STARTUP }); });
   listen('hide', () => setHidden(true));
   listen('show', () => { if (hiddenByUser) setHidden(false); });

@@ -69,13 +69,18 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   };
   follow(page);
   at('notch');
-  // It rests as a small notch, which opens it. The other tests use the bigger pill.
+  // Hiding it at the top leaves a small notch, which opens it.
+  const switchHiding = async () => {
+    await page.click('nav [data-tab=settings]'); await page.waitForTimeout(300);
+    await page.click('#auto-hide'); await page.click('nav [data-tab=overview]');
+    await page.mouse.move(250, 290); await state('idle');
+  };
+  await page.mouse.move(250, 20); await state('open');
+  await switchHiding();
   await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 0
     && getComputedStyle(document.getElementById('handle')).opacity === '1');
   await page.mouse.move(250, 4); await state('open');
-  await page.click('nav [data-tab=settings]'); await page.waitForTimeout(300);
-  await page.click('#auto-hide'); await page.click('nav [data-tab=overview]');
-  await page.mouse.move(250, 290); await state('idle');
+  await switchHiding();
   await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().top >= 0);
 
   at('copying');

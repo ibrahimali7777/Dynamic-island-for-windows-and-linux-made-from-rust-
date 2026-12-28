@@ -98,33 +98,25 @@ body {
   position: absolute;
   top: 0;
   left: 50%;
-  width: 64px;
-  height: 10px;
-  margin-left: -32px;
-  background: radial-gradient(circle at 50% 4.5px, #34406b .8px, #0000 1.5px) #000; /* with a tiny camera */
-  border-radius: 0 0 6px 6px;
-  filter: drop-shadow(0 0 .5px #ffffff80); /* keeps it visible over dark windows */
+  width: 76px;
+  height: 13px;
+  margin-left: -38px;
   opacity: 0;
-  transform: translateY(-12px);
+  transform: scale(.7, 0);
+  transform-origin: top;
   will-change: transform, opacity;
   cursor: grab;
   touch-action: none;
   pointer-events: none;
-  transition: opacity .16s, transform .26s var(--quick);
+  transition: opacity .16s, transform .2s var(--quick);
 }
-/* The curves that join it to the edge of the screen. */
-#handle::before {
-  content: "";
-  position: absolute;
-  inset: 0 -5px auto;
-  height: 5px;
-  background:
-    radial-gradient(circle at 0 100%, #0000 4.6px, #000 5.1px) left / 5px 5px no-repeat,
-    radial-gradient(circle at 100% 100%, #0000 4.6px, #000 5.1px) right / 5px 5px no-repeat;
-}
-.tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .1s .08s, transform .3s .08s var(--quick); }
-.tucked.out #handle { opacity: 0; transition: opacity .1s; } /* the island has come out of it */
-body.live #handle { background: radial-gradient(circle at 50% 4.5px, var(--accent) 1.6px, #0000 2.2px) #000; }
+#handle svg { display: block; width: 100%; height: 100%; }
+#handle path { stroke: #ffffff4d; stroke-width: .6; } /* keeps it visible over dark windows */
+#handle .camera { fill: #151a2e; stroke: #262c44; stroke-width: .5; }
+#handle .lens-light { fill: #5b76c9; }
+.tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .1s .1s, transform .42s .1s var(--spring); }
+.tucked.out #handle { opacity: 0; transform: scale(.7, 0); transition: opacity .1s, transform .2s var(--quick); } /* the island has come out of it */
+body.live #handle circle { fill: var(--accent); stroke: none; }
 .tucked #island:is([data-state="idle"], [data-state="live"]) { transform: translateY(-46px); transition: transform .26s var(--quick); }
 
 /* Glass: glass.js draws the desktop behind, bent at the edge, once per shape. */

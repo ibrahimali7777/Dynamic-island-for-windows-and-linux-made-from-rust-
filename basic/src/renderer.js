@@ -87,12 +87,9 @@ island.onToggle(() => {
   $('search').select();
 });
 
-// The island rests as a small notch at the top. When that is turned off in Settings,
-// it only does so while another window is right behind it, so tabs can be seen.
-const tuck = () => {
-  document.body.classList.toggle('tucked', covered || autoHide);
-  $('keep-clear-row').hidden = autoHide; // the notch needs no room
-};
+// The island slides up and leaves a small notch when another window is right behind
+// it, so tabs can be seen, or always when that is chosen in Settings.
+const tuck = () => document.body.classList.toggle('tucked', covered || autoHide);
 island.onCovered((value) => { covered = Boolean(value); tuck(); });
 
 /* ---------- Glass ---------- */

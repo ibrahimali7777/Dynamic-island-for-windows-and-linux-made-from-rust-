@@ -18,9 +18,9 @@
 - **Liquid glass.** Your own wallpaper bends softly at the edges of the island, and its icons grow under the mouse like a dock.
 - **Music and volume.** Previous, play or pause, next, quieter and louder, for whatever is playing.
 - **Folders.** Open your favourite folders with one click.
-- **Focus timer and quick note.** An orange light in the notch, or a countdown in the pill, shows that the timer is running. The note saves itself.
-- **A small notch.** It rests as a tiny black notch at the top edge, so your tabs stay visible. Prefer a bigger pill? Turn off **Rest as a small notch** in Settings.
-- **Windows make room.** Windows, Chrome and Edge included, glide aside while the panel is open, and come back when you leave.
+- **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
+- **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, glide aside while the panel is open.
+- **Hides as a small notch.** If a window sits right under the pill, it slides up into a tiny black notch so you can see your tabs. Turn on **Hide at the top until I point there** in Settings to keep it that way.
 - **For slow and fast PCs.** Choose **Low-end** in Settings for a plain black look with short, simple movements, or **High-end** for the glass look and full animations.
 - **Works in the background.** Closing it only hides it. Click its icon near the clock to bring it back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
@@ -52,11 +52,11 @@ Open the file you downloaded. The app has no paid signing certificate, so Window
 
 | Do this | Result |
 |---|---|
-| Point at the notch | The panel opens |
+| Point at the pill or the notch | The panel opens |
 | Click a copied item | It is copied again; paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Opens or closes the panel |
-| Drag the notch or the open panel's top | Slides it left or right |
-| Settings icon | Pick low-end or high-end, pause saving, choose the notch or the pill, choose whether windows make room, or start it with Windows |
+| Drag the pill or the notch | Slides it left or right |
+| Settings icon | Pick low-end or high-end, pause saving, choose whether windows make room, hide it at the top, or start it with Windows |
 | Right-click its icon near the clock | Quit |
 
 ## Rust or Basic?

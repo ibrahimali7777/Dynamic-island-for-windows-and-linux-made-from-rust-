@@ -24,8 +24,8 @@ foreach ($i in 1..$Times) {
   $by = if ($i % 2) { 120 } else { -120 }
   # Odd pairs press at once, the others wait until the panel is fully open.
   $wait = if ($i % 4 -in 1, 2) { 20 } else { 900 }
-  # Glide up to the notch like a hand does, in about a tenth of a second.
-  foreach ($s in 10..0) { [D]::SetCursorPos($from + 12 * $s, 4 + 30 * $s) | Out-Null; Start-Sleep -Milliseconds 8 }
+  # Glide up to the pill like a hand does, in about a tenth of a second.
+  foreach ($s in 10..0) { [D]::SetCursorPos($from + 12 * $s, 22 + 30 * $s) | Out-Null; Start-Sleep -Milliseconds 8 }
   Start-Sleep -Milliseconds $wait
   [D]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 60

@@ -33,7 +33,7 @@ struct Saved {
     position: f64, // 0 is far left, 1 is far right
     keep_clear: bool,
     move_aside: bool,
-    notch: bool, // rest as a small notch, not as the pill
+    auto_hide: bool,
     limits: Vec<Limit>,
     folders: Option<Vec<PathBuf>>,
     power: Option<Power>, // None until chosen
@@ -49,7 +49,7 @@ enum Power {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, notch: true, limits: vec![], folders: None, power: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, limits: vec![], folders: None, power: None }
     }
 }
 
@@ -134,7 +134,7 @@ impl Island {
     }
 
     fn layout(&mut self, window: HWND) {
-        if self.saved.keep_clear && !self.saved.notch && !self.hidden_by_user {
+        if self.saved.keep_clear && !self.saved.auto_hide && !self.hidden_by_user {
             let height = (STRIP * win::scale(window)).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
@@ -183,7 +183,7 @@ fn state(island: Shared) -> PageState {
         keep_clear: island.saved.keep_clear,
         move_aside: island.saved.move_aside,
         power: island.saved.power,
-        auto_hide: island.saved.notch,
+        auto_hide: island.saved.auto_hide,
         startup: win::starts_with_windows(),
     }
 }
@@ -260,7 +260,7 @@ fn set_move_aside(island: Shared, aside: State<Aside>, on: bool) {
 #[tauri::command]
 fn set_auto_hide(window: WebviewWindow, island: Shared, on: bool) {
     let mut island = lock(&island);
-    island.saved.notch = on;
+    island.saved.auto_hide = on;
     if let Some(hwnd) = hwnd(&window) {
         island.layout(hwnd);
     }

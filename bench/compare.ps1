@@ -35,14 +35,12 @@ function WaitFor([scriptblock]$ready, $seconds, $what) {
   $t = [Diagnostics.Stopwatch]::StartNew()
   while (-not (& $ready)) { if ($t.Elapsed.TotalSeconds -gt $seconds) { throw "Timed out: $what" } }
 }
-# The notch, or the panel if that was faster.
-function Shown { [S]::Dark($mid + 20, 4) -or [S]::Dark($mid - 50, 20) }
 function Open($app) {
-  [S]::SetCursorPos($mid, 4) | Out-Null
-  if (Shown) { throw 'The screen is already dark where the island goes' }
+  [S]::SetCursorPos($mid, 20) | Out-Null
+  if ([S]::Dark($mid - 50, 20)) { throw 'The screen is already dark where the island goes' }
   $t = [Diagnostics.Stopwatch]::StartNew()
   $app.Process = Start-Process (Join-Path $app.Folder $app.Exe) -PassThru
-  WaitFor { Shown } 40 "$($app.Name) to appear"
+  WaitFor { [S]::Dark($mid - 50, 20) } 40 "$($app.Name) to appear"
   $shown = $t.Elapsed.TotalMilliseconds
   # The mouse is already waiting there, so the panel opens as soon as the app can react.
   WaitFor { [S]::Dark($mid, 218) } 40 "$($app.Name) to react"
@@ -54,7 +52,7 @@ function Open($app) {
 function Close-App($app) {
   Start-Process (Join-Path $app.Folder $app.Exe) -ArgumentList '--quit' -Wait
   if (-not $app.Process.WaitForExit(10000)) { throw "$($app.Name) did not quit" }
-  WaitFor { -not (Shown) } 10 'the island to disappear'
+  WaitFor { -not [S]::Dark($mid - 50, 20) } 10 'the island to disappear'
   Start-Sleep 2
 }
 function Family($id) {
@@ -112,7 +110,7 @@ foreach ($round in 1..2) {
 function Click($x, $y) { [S]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [S]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [S]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 800 }
 foreach ($a in $apps) {
   Open $a | Out-Null
-  [S]::SetCursorPos($mid, 4) | Out-Null
+  [S]::SetCursorPos($mid, 20) | Out-Null
   Start-Sleep 1
   Click ($mid - 57) 27
   Click ($mid + 100) 62

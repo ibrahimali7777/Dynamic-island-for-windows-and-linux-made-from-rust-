@@ -86,25 +86,13 @@ Check 'installs without admin rights' (Test-Path $exe) $exe
 $t = [Diagnostics.Stopwatch]::StartNew()
 $app = Start-Process $exe -PassThru
 # Nothing else happens on the desktop meanwhile, so the app must manage alone.
-$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
-$took = Until { (Light ($mid + 20) ($before + 4)) -lt 0.1 } 30
+while ([W]::Top() -eq $before -and $t.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50 }
+$took = [math]::Round($t.Elapsed.TotalSeconds, 1)
 Start-Sleep 3
 $island = [W]::FindWindow([NullString]::Value, 'Dynamic Island')
 Check 'island is visible' ([W]::IsWindowVisible($island)) $island
-Shot 'windows-0-notch'
-Check 'rests as a small notch' ($took -ge 0 -and (Light ($mid + 20) ($before + 4)) -lt 0.1 -and (Light $mid ($before + 20)) -gt 0.5 -and [W]::Top() -eq $before) "after $took s on the very first start, work area starts at $([W]::Top())"
-# The other checks use the bigger pill, switched on in Settings.
-function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
-[W]::SetCursorPos($mid, $before + 3) | Out-Null
-$opened = Until { (Light $mid 218) -lt 0.5 }
-Check 'pointing at the notch opens it' ($opened -ge 0) "after $opened s"
-Start-Sleep 1
-Click ($mid - 57) ($before + 27)
-Click ($mid + 187) ($before + 98)
-[W]::SetCursorPos(5, 700) | Out-Null
-Start-Sleep 2
 $top = [W]::Top()
-Check 'strip is reserved' ($top -ge $before + 36) "work area starts at $top, was $before"
+Check 'strip is reserved' ($top -ge $before + 36) "work area starts at $top, was $before, after $took s on the very first start"
 
 $form = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = '{0}'; {1}; [Windows.Forms.Application]::Run(`$f)"
 $max = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'MaxTest', '$f.WindowState = ''Maximized''')
@@ -114,6 +102,7 @@ $h = [W]::FindWindow([NullString]::Value, 'MaxTest')
 [W]::GetWindowRect($h, [ref]$r) | Out-Null
 Check 'maximized window starts below the island' ($h -ne 0 -and $r.T -ge $top - 12) "window top is $($r.T)"
 Shot 'windows-1-resting'
+$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
 $float = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FloatTest', "`$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 200), 90, 400, 200")
 Start-Sleep 4
 function TopOf($title) { $q = New-Object R; [W]::GetWindowRect([W]::FindWindow([NullString]::Value, $title), [ref]$q) | Out-Null; $q.T }
@@ -200,11 +189,25 @@ function Family { # the app and the helper programs it started
   $ids
 }
 function Memory { $ids = Family; [math]::Round((Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object IDProcess -in $ids | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB, 1) }
+function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
 $high = Memory
 [W]::SetCursorPos($mid, $before + 20) | Out-Null
 Start-Sleep 1
 Click ($mid - 57) ($before + 27)
 Shot 'windows-7-settings'
+# "Hide at the top until I point there" leaves the small notch, and gives the strip back.
+Click ($mid + 187) ($before + 203)
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Sleep 2
+Shot 'windows-8-notch'
+Check 'hides at the top as a small notch' ((Light ($mid + 20) ($before + 4)) -lt 0.1 -and (Light $mid ($before + 20)) -gt 0.5 -and [W]::Top() -eq $before) "brightness $(Light ($mid + 20) ($before + 4)) and below it $(Light $mid ($before + 20)), work area starts at $([W]::Top())"
+[W]::SetCursorPos($mid, $before + 3) | Out-Null
+$opened = Until { (Light $mid 218) -lt 0.5 }
+Check 'pointing at the notch opens it' ($opened -ge 0) "after $opened s"
+Start-Sleep 1
+Click ($mid - 57) ($before + 27)
+Click ($mid + 187) ($before + 203)
+Check 'turning it off brings the pill back' ([W]::Top() -ge $before + 36) "work area starts at $([W]::Top())"
 Click ($mid + 100) ($before + 62)
 Shot 'windows-8-low-end'
 Check 'low-end mode is plain black' ((Light ($mid - 150) ($before + 233)) -lt 0.08) "brightness $(Light ($mid - 150) ($before + 233))"
