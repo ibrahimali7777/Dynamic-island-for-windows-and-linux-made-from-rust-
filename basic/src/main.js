@@ -12,6 +12,7 @@ const clipboardReady = createWatch();
 
 const WIDTH = 680;
 const HEIGHT = 400;
+const NEAR = 150; // how close to the window the mouse is watched closely
 const STRIP = 44; // height kept clear for the island
 const PANEL = { width: 620, height: 346 }; // the open panel in style.css, with a small gap below
 const SHORTCUT = 'Control+Shift+Space';
@@ -46,6 +47,7 @@ let panelOpen = false;
 let hiddenByUser = false;
 let hiddenByFullscreen = false;
 let drag = null;
+let lastCursor = { at: 0 };
 let cursorInside = false;
 const timers = [];
 // Events can still arrive while quitting, after the window is gone.
@@ -136,14 +138,27 @@ async function checkClipboard() {
 
 // Tells the page where the mouse is, so it can open and close the island.
 // Clicks pass through the window, so normal mouse events do not reach it.
+// It looks often while the mouse is near, so a quick press is not missed.
+function trackCursor() {
+  if (!alive()) return;
+  const near = checkCursor();
+  setTimeout(trackCursor, near ? 10 : 50);
+}
+
 function checkCursor() {
-  if (!alive() || drag || !win.isVisible()) return;
+  if (drag || !win.isVisible()) return false;
   const p = screen.getCursorScreenPoint();
   const b = win.getBounds();
   const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
-  if (inside) win.webContents.send('cursor', p.x - b.x, p.y - b.y);
-  else if (cursorInside) win.webContents.send('cursor');
+  // The island can change under a mouse that is still, so repeat now and then.
+  const changed = p.x !== lastCursor.x || p.y !== lastCursor.y || Date.now() - lastCursor.at >= 50;
+  if (inside && changed) {
+    lastCursor = { x: p.x, y: p.y, at: Date.now() };
+    win.webContents.send('cursor', p.x - b.x, p.y - b.y);
+  }
+  if (!inside && cursorInside) win.webContents.send('cursor');
   cursorInside = inside;
+  return p.x >= b.x - NEAR && p.x < b.x + b.width + NEAR && p.y < b.y + b.height + NEAR;
 }
 
 function toggle() {
@@ -281,7 +296,8 @@ app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', updateVisibility);
   win.webContents.once('did-finish-load', () => {
-    timers.push(setInterval(checkClipboard, POLL_MS), setInterval(checkCursor, 50));
+    timers.push(setInterval(checkClipboard, POLL_MS));
+    trackCursor();
   });
 
   createTray();

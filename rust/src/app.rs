@@ -405,6 +405,10 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let hwnd = HWND(hwnd as *mut _);
     let app = window.app_handle().clone();
     let tick = Duration::from_millis(50);
+    // Looks often while the mouse is near, so a quick press is not missed.
+    let near_tick = Duration::from_millis(10);
+    const NEAR: i32 = 150;
+    let mut last_sent = (0, 0, Instant::now());
     let mut next = Instant::now() + tick;
     let mut was_inside = false;
     let mut read_at: Option<Instant> = None;
@@ -453,10 +457,16 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         let Some(b) = win::bounds(hwnd) else { continue };
         let p = win::cursor();
         let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
-        if inside {
+        if p.x >= b.left - NEAR && p.x < b.right + NEAR && p.y < b.bottom + NEAR {
+            next = Instant::now() + near_tick;
+        }
+        // The island can change under a mouse that is still, so repeat now and then.
+        let changed = (p.x, p.y) != (last_sent.0, last_sent.1) || last_sent.2.elapsed() >= tick;
+        if inside && changed {
+            last_sent = (p.x, p.y, Instant::now());
             let scale = win::scale(hwnd);
             let _ = window.emit("cursor", (f64::from(p.x - b.left) / scale, f64::from(p.y - b.top) / scale));
-        } else if was_inside {
+        } else if !inside && was_inside {
             let _ = window.emit("cursor", ());
         }
         was_inside = inside;
