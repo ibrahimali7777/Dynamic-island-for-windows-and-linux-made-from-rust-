@@ -64,7 +64,7 @@ jobs:
           7z x -y -oinside Dynamic-Island-Setup.exe > /dev/null
           find inside -name '*.7z' -exec 7z x -y -oinside/app {} \; > /dev/null
           test -f "inside/app/Dynamic Island.exe"
-          clamscan -r --max-filesize=1000M --max-scansize=2000M --alert-exceeds-max=yes Dynamic-Island-Setup.exe inside
+          clamscan -r --max-scantime=0 --max-filesize=1000M --max-scansize=2000M --alert-exceeds-max=yes Dynamic-Island-Setup.exe inside
           echo "PASS  ClamAV caught the test file and found nothing in the app"
   # Drafts are only visible to the owner until someone publishes them.
   draft:
