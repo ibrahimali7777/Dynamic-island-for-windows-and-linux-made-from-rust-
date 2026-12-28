@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="The island open on the Home page, showing a focus timer, folders, recently copied text and music buttons" width="820">
+<img src="docs/banner.jpg" alt="The glass island open on the Home page, with its icons growing under the mouse" width="820">
 
 # Dynamic Island for Windows
 
-**Your copied text, folders, notes and a focus timer, one glance away at the top of your screen.**
+**Your copied text, folders, notes, AI limits and a chat, one glance away at the top of your screen.**
 
 [**Download**](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Build it yourself](#build-it-yourself)
 
@@ -13,20 +13,25 @@
 ## Features
 
 - **Clipboard history.** Everything you copy as text is kept. Search it, pin it, or click to copy it again.
-- **AI usage.** See your Claude Code and Codex sessions, the tokens used in 5 hours and 7 days, and Codex's limits. It reads the logs those programs keep on your PC.
+- **AI usage.** See what each Claude Code and Codex session is doing, and how much of your session and weekly limits is left.
+- **Chat.** Ask Claude anything, or let it explain, fix or summarize what you copied last. It uses the Claude Code already installed and signed in on your PC.
+- **Liquid glass.** Your own wallpaper bends softly at the edges of the island, and its icons grow under the mouse like a dock.
 - **Music and volume.** Previous, play or pause, next, quieter and louder, for whatever is playing.
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
-- **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, slide aside while the panel is open. If a window sits right under the pill, it shrinks to a thin line so you can see your tabs.
+- **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, slide aside while the panel is open. If a window sits right under the pill, it slides up into a thin line so you can see your tabs. It can also stay hidden until you point at the top.
 - **For slow and fast PCs.** Choose **Low-end** in Settings for a plain look that needs less memory, or **High-end** for the glass look and full animations.
+- **Works in the background.** Closing it only hides it. Click its icon near the clock to bring it back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
-- **Private.** It makes no internet connections. Copied text stays in memory; pins, folders and your note are encrypted for your Windows user.
+- **Private.** The app makes no internet connections itself. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text stays in memory; pins, folders and your note are encrypted for your Windows user.
 
 <img src="docs/states.png" alt="The pill resting, showing Copied, and counting down" width="820">
 
-| Clipboard | AI usage | Folders |
-|---|---|---|
-| <img src="docs/clipboard.jpg" alt="Clipboard history with search"> | <img src="docs/ai-usage.jpg" alt="Claude Code sessions with progress bars and token counts"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts"> |
+| Clipboard | AI usage |
+|---|---|
+| <img src="docs/clipboard.jpg" alt="Clipboard history with search"> | <img src="docs/ai-usage.jpg" alt="Claude Code limits and sessions with bars"> |
+| **Chat** | **Folders** |
+| <img src="docs/chat.jpg" alt="A chat that summarizes copied text"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts that grow under the mouse"> |
 
 ## Which file do I need?
 
@@ -50,7 +55,8 @@ Open the file you downloaded. The app has no paid signing certificate, so Window
 | Click a copied item | It is copied again; paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Opens or closes the panel |
 | Drag the pill | Slides it left or right |
-| Settings, top right | Pause saving, choose whether windows make room, pick low-end or high-end, centre it, or quit |
+| Settings icon | Pick low-end or high-end, pause saving, choose whether windows make room, hide it at the top, or start it with Windows |
+| Right-click its icon near the clock | Quit |
 
 ## Rust or Basic?
 
@@ -75,7 +81,7 @@ The test is in [`bench/`](bench). The test machine has no graphics card; on a PC
 
 - It saves text only, not images or files.
 - Copies that a password manager marks as private are skipped. For anything else private, turn off **Save what I copy** first.
-- The AI page shows Claude Code and Codex when they run on Windows itself, not inside WSL. Claude Code's logs do not say how much of your plan is left, so only the tokens used are shown.
+- The AI page shows Claude Code and Codex when they run on Windows itself, not inside WSL. Claude's limits appear after you chat or press **Check my limits**, which sends one very short message on your own plan.
 - Windows does not let it move programs that run as administrator.
 
 ## Build it yourself
@@ -96,10 +102,10 @@ git clone https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux
 | `rust/` | The Rust version |
 | `bench/` | The speed comparison |
 
-GitHub Actions builds every file and tries it out: on Windows, and on a Fedora GNOME desktop. ClamAV scans all of them, and Microsoft Defender also scans the Windows ones.
+GitHub Actions builds both Windows files, tries them out on Windows, and scans them with ClamAV and Microsoft Defender.
 
 ## License
 
 [MIT](LICENSE). The Inter font is under the [SIL Open Font License](basic/src/fonts/OFL.txt).
 
-This is an independent project. It is not made by or connected with Apple; Dynamic Island is a trademark of Apple Inc.
+This is an independent project. It is not made by or connected with Apple, Anthropic or OpenAI. Dynamic Island is a trademark of Apple Inc., Claude is a trademark of Anthropic, and Codex is a product of OpenAI.
