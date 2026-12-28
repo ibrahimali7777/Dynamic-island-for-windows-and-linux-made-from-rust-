@@ -38,6 +38,9 @@ let hiddenByUser = false;
 let hiddenByFullscreen = false;
 let drag = null;
 let cursorInside = false;
+const timers = [];
+// Events can still arrive while quitting, after the window is gone.
+const alive = () => Boolean(win) && !win.isDestroyed();
 
 function save() {
   saved.pinned = history.pinnedTexts();
@@ -57,6 +60,7 @@ function place() {
 }
 
 function layout() {
+  if (!alive()) return;
   stripTop = 0;
   if (saved.keepClear && !hiddenByUser) {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
@@ -73,6 +77,7 @@ function layout() {
 }
 
 function updateVisibility() {
+  if (!alive()) return;
   if (hiddenByUser || hiddenByFullscreen) win.hide();
   else win.showInactive();
 }
@@ -95,7 +100,7 @@ async function checkClipboard() {
     if (text === lastText) return;
     const isPrivate = (await Promise.all(PRIVATE_FORMATS.map((f) => clipboard.has(f)))).includes(true);
     lastText = text;
-    if (paused || isPrivate) return;
+    if (!alive() || paused || isPrivate) return;
     if (history.add(text)) win.webContents.send('copied');
   } catch (err) {
     // Another app can hold the clipboard for a moment; the next check retries.
@@ -108,7 +113,7 @@ async function checkClipboard() {
 // Tells the page where the mouse is, so it can open and close the island.
 // Clicks pass through the window, so normal mouse events do not reach it.
 function checkCursor() {
-  if (drag || !win.isVisible()) return;
+  if (!alive() || drag || !win.isVisible()) return;
   const p = screen.getCursorScreenPoint();
   const b = win.getBounds();
   const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
@@ -118,6 +123,7 @@ function checkCursor() {
 }
 
 function toggle() {
+  if (!alive()) return;
   hiddenByFullscreen = false;
   if (hiddenByUser) setHidden(false);
   else updateVisibility();
@@ -161,7 +167,7 @@ function lockDown() {
 }
 
 // Only the island's own page may talk to this process.
-const trusted = (e) => e.senderFrame?.url === PAGE && e.sender === win.webContents;
+const trusted = (e) => alive() && e.senderFrame?.url === PAGE && e.sender === win.webContents;
 const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
   if (!trusted(e)) throw new Error('Not allowed');
   return fn(...args);
@@ -237,8 +243,7 @@ app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', updateVisibility);
   win.webContents.once('did-finish-load', () => {
-    setInterval(checkClipboard, POLL_MS);
-    setInterval(checkCursor, 50);
+    timers.push(setInterval(checkClipboard, POLL_MS), setInterval(checkCursor, 50));
   });
 
   createTray();
@@ -253,6 +258,7 @@ app.whenReady().then(() => {
   screen.on('display-removed', layout);
   app.on('second-instance', () => setHidden(false));
   win.on('close', () => strip.release());
+  win.on('closed', () => timers.forEach(clearInterval));
 });
 
 app.on('window-all-closed', () => app.quit());
