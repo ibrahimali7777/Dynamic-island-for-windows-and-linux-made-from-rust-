@@ -1,0 +1,85 @@
+# Installs the finished app on a real Windows desktop and checks it there.
+# Used by the GitHub build. Usage: windows.ps1 -Setup <installer> -Out <folder>
+param([string]$Setup, [string]$Out)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+New-Item -ItemType Directory -Force $Out | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public struct R { public int L, T, Rt, B; }
+public static class W {
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, ref R r, uint c);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  public static int Top() { var r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); return r.T; }
+}
+'@
+$failed = @()
+function Check($name, $ok, $detail) {
+  Write-Host ("{0}  {1}  ({2})" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail)
+  if (-not $ok) { $script:failed += $name }
+}
+function Shot($name) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+  [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+  $i.Save((Join-Path $Out "$name.png"))
+}
+
+$before = [W]::Top()
+Start-Process $Setup -ArgumentList '/S' -Wait
+$exe = Join-Path $env:LOCALAPPDATA 'Programs\dynamic-island-basic\Dynamic Island.exe'
+if (-not (Test-Path $exe)) {
+  $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Dynamic Island.exe' | Select-Object -First 1).FullName
+}
+Check 'installs without admin rights' ([bool]$exe) $exe
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Process $exe
+Start-Sleep 6
+$island = [W]::FindWindow([NullString]::Value, 'Dynamic Island')
+Check 'island is visible' ([W]::IsWindowVisible($island)) $island
+$top = [W]::Top()
+Check 'strip is reserved' ($top -ge $before + 40) "work area starts at $top, was $before"
+
+$form = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = '{0}'; {1}; [Windows.Forms.Application]::Run(`$f)"
+$max = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'MaxTest', '$f.WindowState = ''Maximized''')
+Start-Sleep 5
+$r = New-Object R
+$h = [W]::FindWindow([NullString]::Value, 'MaxTest')
+[W]::GetWindowRect($h, [ref]$r) | Out-Null
+Check 'maximized window starts below the island' ($h -ne 0 -and $r.T -ge $top - 12) "window top is $($r.T)"
+Shot 'windows-1-resting'
+Set-Clipboard 'Copied from another Windows app'
+Start-Sleep -Milliseconds 900
+Shot 'windows-2-copied'
+$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
+[W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
+[W]::SetCursorPos($mid, $before + 22) | Out-Null
+Start-Sleep -Milliseconds 1500
+Shot 'windows-3-open'
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Sleep 1
+
+$full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
+Start-Sleep 5
+[W]::SetForegroundWindow([W]::FindWindow([NullString]::Value, 'FullTest')) | Out-Null
+Start-Sleep 1
+Check 'hides for full-screen apps' (-not [W]::IsWindowVisible($island)) 'full-screen window open'
+Shot 'windows-4-fullscreen'
+Stop-Process -Id $full.Id
+Start-Sleep 2
+Check 'comes back afterwards' ([W]::IsWindowVisible($island)) 'full-screen window closed'
+Stop-Process -Id $max.Id
+
+$procs = @(Get-Process 'Dynamic Island').Id
+$net = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $procs })
+Check 'no network connections' ($net.Count -eq 0) "$($net.Count) found"
+[W]::PostMessage($island, 0x10, 0, 0) | Out-Null
+Start-Sleep 3
+Check 'quits and gives the strip back' (-not (Get-Process 'Dynamic Island' -ErrorAction SilentlyContinue) -and [W]::Top() -eq $before) "work area starts at $([W]::Top())"
+if ($failed) { throw "Failed: $($failed -join ', ')" }

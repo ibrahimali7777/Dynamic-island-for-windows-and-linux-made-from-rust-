@@ -1,0 +1,58 @@
+name: Windows build
+on:
+  push:
+    paths: ['basic/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run: { shell: pwsh, working-directory: basic }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm audit --omit=dev
+      - run: npm test
+      - run: npm run build
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Checksum
+        run: |
+          $h = (Get-FileHash dist/Dynamic-Island-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  Dynamic-Island-Setup.exe" | Tee-Object dist/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: |
+            basic/dist/Dynamic-Island-Setup.exe
+            basic/dist/SHA256.txt
+      - name: App test
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --no-save playwright@1.63.0
+          npm run test:app
+      - name: Installed app test
+        if: ${{ !cancelled() }}
+        run: ./test/windows.ps1 -Setup dist/Dynamic-Island-Setup.exe -Out shots
+      - name: Virus scan
+        if: ${{ !cancelled() }}
+        run: ./test/scan.ps1 -File dist/Dynamic-Island-Setup.exe
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: shots, path: basic/shots }
+  # Drafts are only visible to the owner until someone publishes them.
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: setup }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "build-${{ github.run_number }}" --draft --target "${{ github.sha }}" --title "Dynamic Island for Windows" --notes-file SHA256.txt Dynamic-Island-Setup.exe SHA256.txt

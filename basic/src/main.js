@@ -1,16 +1,28 @@
-const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, screen } = require('electron');
-const fs = require('node:fs');
+const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, screen, session } = require('electron');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { History } = require('./history');
+const store = require('./store');
+const { Strip } = require('./strip');
 
 const WIDTH = 480;
 const HEIGHT = 480;
+const STRIP = 44; // height kept clear for the island
 const SHORTCUT = 'Control+Shift+Space';
 const POLL_MS = 400;
-// Password managers add this format to copies that must not be recorded.
-const PRIVATE_FORMAT = 'electron application/osclipboard;format="ExcludeClipboardContentFromMonitorProcessing"';
+const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href;
+// Password managers add these formats to copies that must not be recorded.
+const PRIVATE_FORMATS = [
+  'ExcludeClipboardContentFromMonitorProcessing',
+  'CanIncludeInClipboardHistory',
+  'Clipboard Viewer Ignore',
+].map((name) => `electron application/osclipboard;format="${name}"`);
 
-if (process.env.ISLAND_DATA_DIR) app.setPath('userData', process.env.ISLAND_DATA_DIR);
+// The island never needs the internet, so no address can be looked up at all.
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+app.commandLine.appendSwitch('disable-background-networking');
+
+if (!app.isPackaged && process.env.ISLAND_DATA_DIR) app.setPath('userData', process.env.ISLAND_DATA_DIR);
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
 let win;
@@ -19,46 +31,55 @@ let history;
 let paused = false;
 let lastText = '';
 let checking = false;
-let saved = { pinned: [], note: '', position: 0.5 };
+let saved;
+let strip;
+let stripTop = 0;
+let hiddenByUser = false;
+let hiddenByFullscreen = false;
 let drag = null;
 let interactive = false;
 
-const dataFile = () => path.join(app.getPath('userData'), 'island.json');
-
-function load() {
-  try {
-    const data = JSON.parse(fs.readFileSync(dataFile(), 'utf8'));
-    if (Array.isArray(data.pinned)) saved.pinned = data.pinned.filter((t) => typeof t === 'string');
-    if (typeof data.note === 'string') saved.note = data.note;
-    if (data.position >= 0 && data.position <= 1) saved.position = data.position;
-  } catch (err) {
-    if (err.code === 'ENOENT') return;
-    console.error('Could not read saved data:', err.message);
-    // Keep the unreadable file so the next save does not destroy it.
-    try { fs.renameSync(dataFile(), `${dataFile()}.broken`); } catch {}
-  }
-}
-
 function save() {
   saved.pinned = history.pinnedTexts();
-  const temp = `${dataFile()}.tmp`;
-  try {
-    fs.writeFileSync(temp, JSON.stringify(saved));
-    fs.renameSync(temp, dataFile());
-  } catch (err) {
-    console.error('Could not save:', err.message);
-  }
+  store.save(saved);
 }
 
 // `position` runs from 0 (far left) to 1 (far right); 0.5 is the centre.
 function place() {
-  const { x, y, width } = screen.getPrimaryDisplay().bounds;
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  const w = Math.min(WIDTH, width);
   win.setBounds({
-    x: Math.round(x + (width - WIDTH) * saved.position),
-    y,
-    width: WIDTH,
-    height: HEIGHT,
+    x: Math.round(x + (width - w) * saved.position),
+    y: y + stripTop,
+    width: w,
+    height: Math.min(HEIGHT, height),
   });
+}
+
+function layout() {
+  stripTop = 0;
+  if (saved.keepClear && !hiddenByUser) {
+    const { bounds, scaleFactor } = screen.getPrimaryDisplay();
+    // The main display always starts at 0,0 on Windows.
+    const top = strip.reserve({
+      left: 0, top: 0, right: Math.round(bounds.width * scaleFactor), height: Math.round(STRIP * scaleFactor),
+    });
+    stripTop = Math.round(top / scaleFactor);
+  } else {
+    strip.release();
+  }
+  place();
+}
+
+function updateVisibility() {
+  if (hiddenByUser || hiddenByFullscreen) win.hide();
+  else win.showInactive();
+}
+
+function setHidden(hidden) {
+  hiddenByUser = hidden;
+  layout();
+  updateVisibility();
 }
 
 function setInteractive(on) {
@@ -73,7 +94,7 @@ async function checkClipboard() {
   try {
     const text = await clipboard.readText();
     if (text === lastText) return;
-    const isPrivate = await clipboard.has(PRIVATE_FORMAT);
+    const isPrivate = (await Promise.all(PRIVATE_FORMATS.map((f) => clipboard.has(f)))).includes(true);
     lastText = text;
     if (paused || isPrivate) return;
     if (history.add(text)) win.webContents.send('copied');
@@ -95,7 +116,9 @@ function checkCursor() {
 }
 
 function toggle() {
-  if (!win.isVisible()) win.showInactive();
+  hiddenByFullscreen = false;
+  if (hiddenByUser) setHidden(false);
+  else updateVisibility();
   win.webContents.send('toggle');
 }
 
@@ -111,17 +134,42 @@ function createTray() {
   tray = new Tray(nativeImage.createFromBitmap(pixels, { width: size, height: size }));
   tray.setToolTip('Dynamic Island');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Show or hide', click: () => (win.isVisible() ? win.hide() : win.showInactive()) },
+    { label: 'Show or hide', click: () => setHidden(!hiddenByUser) },
+    {
+      label: 'Keep windows below the island',
+      type: 'checkbox',
+      checked: saved.keepClear,
+      visible: strip.supported,
+      click: (item) => { saved.keepClear = item.checked; layout(); save(); },
+    },
     { label: 'Move back to centre', click: () => { saved.position = 0.5; place(); save(); } },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
 }
 
+function lockDown() {
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, answer) => answer(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  app.on('web-contents-created', (_e, contents) => {
+    contents.on('will-navigate', (e) => e.preventDefault());
+    contents.on('will-attach-webview', (e) => e.preventDefault());
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  });
+}
+
+// Only the island's own page may talk to this process.
+const trusted = (e) => e.senderFrame?.url === PAGE && e.sender === win.webContents;
+const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
+  if (!trusted(e)) throw new Error('Not allowed');
+  return fn(...args);
+});
+const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
+
 function handleMessages() {
-  ipcMain.handle('state', () => ({ note: saved.note, paused }));
-  ipcMain.handle('search', (_e, query) => history.search(String(query)));
-  ipcMain.handle('copy', async (_e, id) => {
+  handle('state', () => ({ note: saved.note, paused }));
+  handle('search', (query) => history.search(String(query)));
+  handle('copy', async (id) => {
     const item = history.get(id);
     if (!item) return false;
     lastText = item.text;
@@ -129,19 +177,19 @@ function handleMessages() {
     history.add(item.text);
     return true;
   });
-  ipcMain.handle('pin', (_e, id) => { history.togglePin(id); save(); });
-  ipcMain.handle('remove', (_e, id) => { history.remove(id); save(); });
-  ipcMain.handle('clear', () => history.clearUnpinned());
-  ipcMain.handle('pause', (_e, on) => { paused = Boolean(on); });
-  ipcMain.on('note', (_e, text) => { saved.note = String(text); save(); });
-  ipcMain.on('interactive', (_e, on) => setInteractive(Boolean(on)));
-  ipcMain.on('focus', () => win.focus());
-  ipcMain.on('blur', () => win.blur());
+  handle('pin', (id) => { history.togglePin(id); save(); });
+  handle('remove', (id) => { history.remove(id); save(); });
+  handle('clear', () => history.clearUnpinned());
+  handle('pause', (on) => { paused = Boolean(on); });
+  listen('note', (text) => { saved.note = String(text).slice(0, 200_000); save(); });
+  listen('interactive', (on) => setInteractive(Boolean(on)));
+  listen('focus', () => win.focus());
+  listen('blur', () => win.blur());
 
-  ipcMain.on('drag-start', () => {
+  listen('drag-start', () => {
     drag = { cursorX: screen.getCursorScreenPoint().x, position: saved.position };
   });
-  ipcMain.on('drag-move', () => {
+  listen('drag-move', () => {
     if (!drag) return;
     const room = screen.getPrimaryDisplay().bounds.width - WIDTH;
     if (room <= 0) return;
@@ -149,11 +197,12 @@ function handleMessages() {
     saved.position = Math.min(1, Math.max(0, drag.position + moved));
     place();
   });
-  ipcMain.on('drag-end', () => { drag = null; save(); });
+  listen('drag-end', () => { drag = null; save(); });
 }
 
 app.whenReady().then(() => {
-  load();
+  lockDown();
+  saved = store.load();
   history = new History(saved.pinned);
   handleMessages();
 
@@ -172,13 +221,19 @@ app.whenReady().then(() => {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       backgroundThrottling: false, // keep the timer exact
+      spellcheck: false, // it would download dictionaries
     },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   setInteractive(false);
-  place();
+  strip = new Strip(win, {
+    onMoved: layout,
+    onFullscreen: (on) => { hiddenByFullscreen = on; updateVisibility(); },
+    onShellRestart: layout,
+  });
+  layout();
   win.loadFile(path.join(__dirname, 'index.html'));
-  win.once('ready-to-show', () => win.showInactive());
+  win.once('ready-to-show', updateVisibility);
   win.webContents.once('did-finish-load', () => {
     setInterval(checkClipboard, POLL_MS);
     setInterval(checkCursor, 200);
@@ -188,10 +243,14 @@ app.whenReady().then(() => {
   if (!globalShortcut.register(SHORTCUT, toggle)) {
     console.warn(`${SHORTCUT} is already used by another app.`);
   }
-  screen.on('display-metrics-changed', place);
-  screen.on('display-added', place);
-  screen.on('display-removed', place);
-  app.on('second-instance', () => win.showInactive());
+  screen.on('display-metrics-changed', (_e, _display, changed) => {
+    // Reserving the strip changes the work area itself; ignore that echo.
+    if (changed.some((c) => c !== 'workArea')) layout();
+  });
+  screen.on('display-added', layout);
+  screen.on('display-removed', layout);
+  app.on('second-instance', () => setHidden(false));
+  win.on('close', () => strip.release());
 });
 
 app.on('window-all-closed', () => app.quit());

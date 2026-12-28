@@ -13,7 +13,7 @@ function render() {
   const state = open ? 'open' : message ? 'message' : live ? 'live' : 'idle';
   el.dataset.state = state;
   $('message').textContent = message;
-  $('live').hidden = !live;
+  el.classList.toggle('timing', live);
   $('bubble').classList.toggle('split', state === 'message' && live);
   $('panel').inert = !open;
 }
@@ -47,7 +47,7 @@ el.addEventListener('mouseenter', () => {
   island.setInteractive(true);
   clearTimeout(hoverTimer);
   // A short delay stops it opening when the mouse only passes by.
-  if (!open) hoverTimer = setTimeout(() => setOpen(true), 160);
+  if (!open) hoverTimer = setTimeout(() => setOpen(true), 90);
 });
 el.addEventListener('mouseleave', leave);
 island.onCursorLeft(leave);
@@ -126,7 +126,7 @@ async function refreshList() {
     text.addEventListener('click', async () => {
       if (!(await island.copy(item.id))) return;
       setOpen(false);
-      flash('Copied ✓');
+      flash('Copied');
       island.blur();
     });
     const pin = iconButton('pin', item.pinned ? 'Unpin' : 'Pin', async () => { await island.pin(item.id); refreshList(); });
@@ -140,7 +140,7 @@ async function refreshList() {
 }
 
 function renderPause() {
-  $('pause').textContent = paused ? 'Paused. Resume' : 'Pause';
+  $('pause').textContent = paused ? 'Resume' : 'Pause';
   $('pause').setAttribute('aria-pressed', paused);
 }
 $('search').addEventListener('input', refreshList);
@@ -150,7 +150,7 @@ $('pause').addEventListener('click', async () => {
   await island.pause(paused);
   renderPause();
 });
-island.onCopied(() => { flash('Copied ✓'); if (open) refreshList(); });
+island.onCopied(() => { flash('Copied'); if (open) refreshList(); });
 
 /* ---------- Note ---------- */
 let noteTimer;

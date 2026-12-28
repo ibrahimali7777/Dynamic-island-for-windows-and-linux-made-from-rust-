@@ -1,11 +1,18 @@
+/* Apple's San Francisco font may not be shipped inside a Windows app, so it is
+   used when installed; otherwise Inter, a close open-source match, is used. */
+@font-face { font-family: "Island Inter"; src: url("fonts/inter-latin-ext-opsz-normal.woff2"); font-weight: 100 900; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20CF; }
+@font-face { font-family: "Island Inter"; src: url("fonts/inter-latin-opsz-normal.woff2"); font-weight: 100 900; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2212; }
+
 :root {
   --text: #fff;
-  --muted: #a1a1a8;
-  --fill: #1f1f23;
-  --fill-hover: #2d2d33;
+  --muted: #98989f;
+  --fill: #1c1c1e;
+  --fill-hover: #2c2c2e;
+  --accent-fill: #3d2602;
+  --accent-fill-hover: #533404;
   --accent: #ff9f0a;
   --ok: #32d74b;
-  --spring: cubic-bezier(.3, 1.35, .45, 1);
+  --spring: linear(0, 0.046, 0.154, 0.291, 0.434, 0.568, 0.686, 0.784, 0.862, 0.921, 0.963, 0.992, 1.01, 1.02, 1.025, 1.025, 1.024, 1.02, 1.017, 1.013, 1.01, 1.007, 1.005, 1.003, 1.002, 1.001, 1, 1, 1);
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -15,34 +22,41 @@ body {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 8px;
-  font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  padding-top: 5px;
+  font: 13px/1.4 "SF Pro Text", "SF Pro", "Island Inter", "Segoe UI", sans-serif;
+  letter-spacing: -.006em;
   color: var(--text);
   user-select: none;
 }
 
 #island {
-  width: 104px;
+  width: 122px;
   height: 34px;
   flex: none;
   overflow: hidden;
   background: #000;
   border-radius: 17px;
-  /* A thin light edge keeps the island visible over dark windows. */
-  box-shadow: inset 0 0 0 1px #ffffff1f;
-  transition: width .42s var(--spring), height .42s var(--spring), border-radius .3s ease-out;
+  /* A faint edge keeps the island visible over dark wallpapers. */
+  box-shadow: inset 0 0 0 1px #ffffff14;
+  transition: width .6s var(--spring), height .6s var(--spring), border-radius .6s var(--spring), transform .35s var(--spring), box-shadow .3s;
 }
-#island[data-state="live"] { width: 172px; }
-#island[data-state="message"] { width: 212px; }
-#island[data-state="open"] { width: 420px; height: 408px; border-radius: 32px; }
+#island[data-state="live"] { width: 176px; }
+#island[data-state="message"] { width: 196px; }
+#island[data-state="open"] {
+  width: min(420px, 100vw - 16px);
+  height: min(408px, 100vh - 48px);
+  border-radius: 44px;
+  corner-shape: superellipse(1.25); /* Apple's continuous corner */
+  box-shadow: inset 0 0 0 1px #ffffff14, 0 10px 28px #0000004d;
+}
+#island:not([data-state="open"]):hover { transform: scale(1.05); }
 
 #bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
+  gap: 8px;
   height: 34px;
-  padding: 0 14px;
+  padding: 0 13px 0 10px;
   white-space: nowrap;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -50,14 +64,19 @@ body {
   touch-action: none;
 }
 #bar:active { cursor: grabbing; }
-[data-state="live"] #bar, [data-state="message"] #bar, [data-state="open"] #bar { justify-content: space-between; }
-[data-state="open"] #bar { height: 46px; padding: 6px 24px 0; }
-#message { display: none; color: var(--ok); }
-[data-state="message"] #message { display: block; animation: arrive .3s ease-out; }
-[data-state="message"] #live { display: none; }
-#live { display: flex; align-items: center; gap: 6px; color: var(--accent); }
+#bar > * { display: none; }
+[data-state="open"] #bar { height: 48px; padding: 8px 28px 0; }
+[data-state="open"] #clock,
+[data-state="message"] :is(#check, #message),
+[data-state="live"] :is(#live-ring, #live-time),
+[data-state="open"].timing :is(#live-ring, #live-time) { display: block; animation: arrive .35s ease-out; }
+#clock, [data-state="live"] #live-ring, #check { margin-right: auto; }
+#live-time { color: var(--accent); }
+#message { color: var(--text); }
+#check { width: 18px; height: 18px; fill: none; stroke: #000; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#check circle { fill: var(--ok); stroke: none; }
 
-.ring { width: 16px; height: 16px; transform: rotate(-90deg); }
+.ring { width: 18px; height: 18px; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke: #ff9f0a40; stroke-width: 3; }
 .ring .progress { stroke: var(--accent); stroke-dasharray: 100; stroke-linecap: round; }
 
@@ -72,33 +91,36 @@ body {
   border-radius: 17px;
   opacity: 0;
   transform: translateX(-24px) scale(.5);
-  transition: width .42s var(--spring), margin .42s var(--spring), transform .42s var(--spring), opacity .2s;
+  transition: width .6s var(--spring), margin .6s var(--spring), transform .6s var(--spring), opacity .2s;
 }
-#bubble.split { width: 34px; margin-left: 6px; opacity: 1; transform: none; box-shadow: inset 0 0 0 1px #ffffff1f; }
+#bubble.split { width: 34px; margin-left: 6px; opacity: 1; transform: none; box-shadow: inset 0 0 0 1px #ffffff14; }
 
 #panel {
-  width: 420px;
-  height: 362px;
-  padding: 6px 16px 16px;
+  width: min(420px, 100vw - 16px);
+  height: calc(min(408px, 100vh - 48px) - 48px);
+  padding: 4px 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   opacity: 0;
   visibility: hidden;
-  transition: opacity .12s, visibility .12s;
+  filter: blur(8px);
+  transform: scale(.94);
+  transform-origin: top;
+  transition: opacity .12s, filter .12s, visibility .12s, transform .3s;
 }
-[data-state="open"] #panel { opacity: 1; visibility: visible; transition: opacity .22s .12s, visibility 0s; }
+[data-state="open"] #panel { opacity: 1; visibility: visible; filter: none; transform: none; transition: opacity .25s .08s, filter .3s .08s, transform .6s var(--spring), visibility 0s; }
 section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 
 button, input, textarea { font: inherit; color: inherit; border: 0; }
-button { border-radius: 14px; padding: 6px 14px; background: var(--fill); cursor: pointer; }
+button { border-radius: 99px; padding: 7px 15px; letter-spacing: inherit; font-weight: 500; background: var(--fill); cursor: pointer; }
 button:hover { background: var(--fill-hover); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-nav { display: flex; gap: 4px; }
-nav button { flex: 1; background: transparent; color: var(--muted); }
-nav button[aria-selected="true"] { background: var(--fill); color: var(--text); font-weight: 600; }
+nav { display: flex; padding: 2px; background: var(--fill); border-radius: 99px; }
+nav button { flex: 1; padding: 5px 8px; background: transparent; color: var(--muted); }
+nav button[aria-selected="true"] { background: #48484a; color: var(--text); font-weight: 600; }
 
-#search, textarea { width: 100%; padding: 8px 14px; background: var(--fill); border-radius: 14px; user-select: text; }
+#search, textarea { width: 100%; padding: 9px 15px; background: var(--fill); border-radius: 18px; user-select: text; }
 ::placeholder { color: var(--muted); }
 #list { flex: 1; min-height: 0; overflow-y: auto; list-style: none; padding: 0; scrollbar-width: thin; scrollbar-color: #48484f transparent; }
 #list li { display: flex; align-items: center; border-radius: 12px; }
@@ -114,18 +136,19 @@ nav button[aria-selected="true"] { background: var(--fill); color: var(--text); 
 #empty { flex: 1; color: var(--muted); padding: 0 14px; }
 #list:empty { display: none; }
 footer { display: flex; justify-content: space-between; }
-#pause[aria-pressed="true"] { background: var(--accent); color: #000; font-weight: 600; }
+#pause[aria-pressed="true"] { background: var(--accent-fill); color: var(--accent); font-weight: 600; }
 
-textarea { flex: 1; resize: none; padding: 12px 14px; }
+textarea { flex: 1; resize: none; padding: 13px 16px; border-radius: 22px; }
+:is(input, textarea):focus-visible { outline: none; background: var(--fill-hover); }
 #timer { align-items: center; justify-content: center; gap: 22px; }
-#timer-time { font-size: 68px; line-height: 1; font-weight: 300; font-variant-numeric: tabular-nums; }
+#timer-time { color: var(--accent); font: 300 72px/1 "SF Pro Display", "SF Pro", "Island Inter", "Segoe UI", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 #presets, .actions { display: flex; gap: 8px; }
 #presets .chosen { box-shadow: inset 0 0 0 1px var(--accent); }
-.actions button { min-width: 110px; padding: 10px 18px; border-radius: 20px; font-weight: 600; }
-#timer-go { background: var(--accent); color: #000; }
-#timer-go:hover { background: #ffb340; }
+.actions button { min-width: 110px; padding: 10px 18px; border-radius: 99px; font-weight: 600; font-size: 15px; }
+#timer-go { background: var(--accent-fill); color: var(--accent); }
+#timer-go:hover { background: var(--accent-fill-hover); }
 
-@keyframes arrive { from { opacity: 0; transform: scale(.8); } }
+@keyframes arrive { from { opacity: 0; filter: blur(6px); scale: .8; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; }
 }

@@ -16,6 +16,7 @@ const launch = () => _electron.launch({
 (async () => {
   let app = await launch();
   let page = await app.firstWindow();
+  page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -81,15 +82,25 @@ const launch = () => _electron.launch({
     await page.mouse.up();
   };
   const before = await left();
-  assert.equal(before, 720);
+  const screenWidth = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds.width);
+  assert.equal(before, (screenWidth - 480) / 2, 'starts in the centre');
   await drag(5000);
-  assert.equal(await left(), 1920 - 480);
+  assert.equal(await left(), screenWidth - 480);
 
   // Finish the timer early by moving the page's clock forward.
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 25 * 60_000; });
   await page.getByText("Time's up").waitFor();
   assert.deepEqual(errors, []);
+  // The page must not be able to leave, open windows or reach the internet.
+  const online = await page.evaluate(() => fetch('https://example.com').then(() => true, () => false));
+  assert.equal(online, false);
+  assert.equal(await page.evaluate(() => window.open('https://example.com')), null);
   await app.close();
+
+  if (process.platform === 'win32') {
+    const raw = fs.readFileSync(path.join(data, 'island.json'), 'utf8');
+    assert.ok(raw.includes('encrypted') && !raw.includes('Call the client'), 'saved data is encrypted');
+  }
 
   app = await launch(); page = await app.firstWindow();
   await page.mouse.move(240, 25); await state('open');

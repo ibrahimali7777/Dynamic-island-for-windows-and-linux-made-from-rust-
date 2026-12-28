@@ -1,15 +1,49 @@
 {
   "name": "dynamic-island-basic",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A Dynamic Island for the Windows desktop (HTML, CSS and JavaScript version)",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/history.test.js",
-    "test:app": "node test/app.e2e.js"
+    "test:app": "node test/app.e2e.js",
+    "build": "electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "koffi": "3.5.1"
+  },
+  "author": "ibrahimali7777",
+  "build": {
+    "appId": "io.github.ibrahimali7777.dynamicisland",
+    "productName": "Dynamic Island",
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Dynamic-Island-Setup.${ext}"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    }
   }
 }

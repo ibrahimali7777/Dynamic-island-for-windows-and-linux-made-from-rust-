@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Dynamic Island</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -10,11 +10,10 @@
   <main id="island" data-state="idle">
     <header id="bar">
       <span id="clock"></span>
+      <svg id="check" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path d="M6 10.4l2.8 2.8L14 7.6"/></svg>
       <span id="message" role="status"></span>
-      <span id="live" hidden>
-        <svg class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="progress" cx="10" cy="10" r="8" pathLength="100"/></svg>
-        <span id="live-time"></span>
-      </span>
+      <svg id="live-ring" class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="progress" cx="10" cy="10" r="8" pathLength="100"/></svg>
+      <span id="live-time"></span>
     </header>
 
     <div id="panel" inert>
