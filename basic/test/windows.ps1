@@ -14,6 +14,7 @@ public static class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -45,7 +46,7 @@ $name = [IO.Path]::GetFileNameWithoutExtension($exe)
 Check 'installs without admin rights' (Test-Path $exe) $exe
 [W]::SetCursorPos(5, 700) | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew()
-Start-Process $exe
+$app = Start-Process $exe -PassThru
 # Nothing else happens on the desktop meanwhile, so the app must manage alone.
 while ([W]::Top() -eq $before -and $t.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50 }
 $took = [math]::Round($t.Elapsed.TotalSeconds, 1)
@@ -108,7 +109,19 @@ do { # include the helper programs it started
 } while ($procs.Count -gt $count)
 $net = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $procs })
 Check 'no network connections' ($net.Count -eq 0) "$($net.Count) found"
+$main = Get-Process -Id $app.Id
+$t = [Diagnostics.Stopwatch]::StartNew()
 [W]::PostMessage($island, 0x10, 0, 0) | Out-Null
-Start-Sleep 3
-Check 'quits and gives the strip back' (-not (Get-Process $name -ErrorAction SilentlyContinue) -and [W]::Top() -eq $before) "work area starts at $([W]::Top())"
+while ((Get-Process $name -ErrorAction SilentlyContinue) -and $t.Elapsed.TotalSeconds -lt 3) { Start-Sleep -Milliseconds 20 }
+$left = @(Get-Process $name -ErrorAction SilentlyContinue)
+if ($left) {
+  Write-Host "Main process gone: $($main.HasExited). Window still there: $([W]::IsWindow($island)). Still running:"
+  Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in $left.Id } | ForEach-Object { Write-Host "  $($_.ProcessId) $($_.CommandLine)" }
+  foreach ($p in $left) { Write-Host "  $($p.Id) window '$($p.MainWindowTitle)', threads: $(($p.Threads | Group-Object WaitReason | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '), CPU $($p.TotalProcessorTime.TotalSeconds)" }
+  Shot 'windows-6-stuck'
+  while ((Get-Process $name -ErrorAction SilentlyContinue) -and $t.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 100 }
+}
+$quit = [math]::Round($t.Elapsed.TotalSeconds, 2)
+Start-Sleep -Milliseconds 300
+Check 'quits and gives the strip back' ($quit -lt 3 -and [W]::Top() -eq $before) "gone after $quit s, work area starts at $([W]::Top())"
 if ($failed) { throw "Failed: $($failed -join ', ')" }

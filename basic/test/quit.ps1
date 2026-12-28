@@ -32,6 +32,7 @@ foreach ($i in 1..$Times) {
   $t.Restart()
   [Q]::PostMessage($h, 0x10, 0, 0) | Out-Null
   $gone = $p.WaitForExit(3000)
+  while ((Get-Process $name -ErrorAction SilentlyContinue) -and $t.Elapsed.TotalSeconds -lt 3) { Start-Sleep -Milliseconds 20 }
   $left = @(Get-Process $name -ErrorAction SilentlyContinue)
   if ($gone -and $left.Count -eq 0) { $times_ms += [int]$t.Elapsed.TotalMilliseconds; continue }
   $slow++
