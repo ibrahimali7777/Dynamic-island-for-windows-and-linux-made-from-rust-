@@ -4,12 +4,15 @@ const { pathToFileURL } = require('node:url');
 const { History } = require('./history');
 const store = require('./store');
 const { Strip } = require('./strip');
+const { createWatch } = require('./clipboard-watch');
+
+const clipboardReady = createWatch();
 
 const WIDTH = 480;
 const HEIGHT = 480;
 const STRIP = 44; // height kept clear for the island
 const SHORTCUT = 'Control+Shift+Space';
-const POLL_MS = 400;
+const POLL_MS = 100;
 const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href;
 // Password managers add these formats to copies that must not be recorded.
 const PRIVATE_FORMATS = [
@@ -31,6 +34,7 @@ let history;
 let paused = false;
 let lastText = '';
 let checking = false;
+let retry = false;
 let saved;
 let strip;
 let stripTop = 0;
@@ -93,7 +97,8 @@ function setInteractive(on) {
 }
 
 async function checkClipboard() {
-  if (checking) return;
+  if (checking || !(retry || clipboardReady())) return;
+  retry = false;
   checking = true;
   try {
     const text = await clipboard.readText();
@@ -104,6 +109,7 @@ async function checkClipboard() {
     if (history.add(text)) win.webContents.send('copied');
   } catch (err) {
     // Another app can hold the clipboard for a moment; the next check retries.
+    retry = true;
     console.warn('Clipboard is busy:', err.message);
   } finally {
     checking = false;

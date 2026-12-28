@@ -52,10 +52,12 @@ function Family($id) {
 
 foreach ($a in $apps) {
   Start-Process (Resolve-Path $a.Setup) -ArgumentList '/S' -Wait
-  $a.Open = @(); $a.Copy = @(); $a.Memory = @(); $a.Cpu = @()
+  $a.Open = @(); $a.Copy = @(); $a.Memory = @(); $a.Cpu = @(); $a.Failed = 0
   $a.SetupMB = (Get-Item $a.Setup).Length / 1MB
   $a.InstalledMB = (Get-ChildItem $a.Folder -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 }
+$alone = 0
+foreach ($i in 1..16) { try { [Windows.Forms.Clipboard]::SetText("alone $i") } catch { $alone++ }; Start-Sleep -Milliseconds 200 }
 # Take turns, so a slow moment on the machine does not hurt only one of them.
 foreach ($round in 0..8) {
   foreach ($a in $apps) {
@@ -79,7 +81,7 @@ foreach ($round in 1..2) {
     foreach ($i in 1..8) {
       Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
       $t = [Diagnostics.Stopwatch]::StartNew()
-      [Windows.Forms.Clipboard]::SetText("copy $round $i $($a.Name)")
+      try { [Windows.Forms.Clipboard]::SetText("copy $round $i $($a.Name)") } catch { $a.Failed++; continue }
       WaitFor { [S]::Dark($mid + 91, 22) } 5 "Copied to show in $($a.Name), try $i"
       $a.Copy += $t.Elapsed.TotalMilliseconds
     }
@@ -109,5 +111,6 @@ foreach ($k in $apps[0].Result.Keys) {
 }
 $out += '', "All opens, ms. Basic: $(($apps[0].Open | ForEach-Object { [int]$_ }) -join ' '). Rust: $(($apps[1].Open | ForEach-Object { [int]$_ }) -join ' ')."
 $out += "All copies, ms. Basic: $(($apps[0].Copy | ForEach-Object { [int]$_ }) -join ' '). Rust: $(($apps[1].Copy | ForEach-Object { [int]$_ }) -join ' ')."
+$out += "Copies that failed in the other app. Basic: $($apps[0].Failed) of 16. Rust: $($apps[1].Failed) of 16. With no island open: $alone of 16."
 $out | Write-Host
 if ($env:GITHUB_STEP_SUMMARY) { $out | Add-Content $env:GITHUB_STEP_SUMMARY }
