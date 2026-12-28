@@ -52,7 +52,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: setup }
+      - uses: actions/download-artifact@v4
+        with: { name: shots }
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "build-${{ github.run_number }}" --draft --target "${{ github.sha }}" --title "Dynamic Island for Windows" --notes-file SHA256.txt Dynamic-Island-Setup.exe SHA256.txt
+        run: gh release create "build-${{ github.run_number }}" --draft --target "${{ github.sha }}" --title "Dynamic Island for Windows" --notes-file SHA256.txt Dynamic-Island-Setup.exe SHA256.txt windows-*.png

@@ -6,7 +6,7 @@ $mp = (Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpC
 if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
 & $mp -SignatureUpdate
 $sample = Join-Path $env:TEMP 'scanner-check.txt'
-Set-Content -NoNewline $sample ('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+[IO.File]::WriteAllText($sample, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
 & $mp -Scan -ScanType 3 -File $sample -DisableRemediation
 $control = $LASTEXITCODE
 Remove-Item $sample -ErrorAction SilentlyContinue
