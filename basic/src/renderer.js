@@ -16,7 +16,10 @@ function render() {
   const state = open ? 'open' : message ? 'message' : live ? 'live' : 'idle';
   el.dataset.state = state;
   $('message').textContent = message;
-  $('bubble').classList.toggle('split', state === 'message' && live);
+  const split = state === 'message' && live;
+  $('bubble').classList.toggle('split', split);
+  el.classList.toggle('split', split);
+  document.body.classList.toggle('live', live);
   $('panel').inert = !open;
   watchUsage();
 }
@@ -26,8 +29,7 @@ function setOpen(value) {
   if (open === value) return;
   open = value;
   island.panelOpen(open); // other windows glide aside together with it
-  if (open) refresh();
-  else {
+  if (!open) {
     document.activeElement?.blur();
     // Drawing glass takes a moment, so do it while nothing moves.
     setTimeout(() => { if (!open) lookBehind(60_000); }, 700);
@@ -57,9 +59,16 @@ function enter() {
   if (!open) hoverTimer = setTimeout(() => setOpen(true), 100);
 }
 
+let middle = 0;
+let half = 0;
+const measure = () => { middle = el.offsetLeft + el.offsetWidth / 2; half = $('panel').offsetWidth / 2; };
+window.addEventListener('resize', measure);
 island.onCursor((x, y) => {
   if (dragging) return;
-  const over = x !== undefined && Boolean(document.elementFromPoint(x, y)?.closest('#island, #handle'));
+  let over = x !== undefined;
+  // Asking the page is slow, so while the panel is open its size is enough.
+  if (over && open) over = Math.abs(x - middle) <= half && y <= 241;
+  else if (over) over = Boolean(document.elementFromPoint(x, y)?.closest('#island, #handle'));
   if (over === hovering) return;
   hovering = over;
   if (over) enter();
@@ -94,15 +103,15 @@ async function lookBehind(age = 0) {
   looking = true;
   try {
     const data = await island.glass();
-    const behind = data && Glass.read(data, window.devicePixelRatio);
+    const behind = data && await Glass.read(data, window.devicePixelRatio);
     lookedAt = performance.now();
-    el.classList.toggle('lens', Boolean(behind));
-    if (!behind) return;
+    if (!behind) { el.classList.remove('lens'); return; }
     const panel = $('panel');
     for (const canvas of el.querySelectorAll('.glass')) {
-      const pane = PANE[canvas.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, 28];
-      Glass.draw(canvas, behind, ...pane, 5);
+      const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, 28];
+      await Glass.draw(canvas, behind, ...pane, 5);
     }
+    if (!document.documentElement.classList.contains('low')) el.classList.add('lens');
   } catch (err) {
     console.warn('No glass:', err);
   } finally {
@@ -129,31 +138,97 @@ $('bar').addEventListener('lostpointercapture', () => {
 });
 
 /* ---------- Icons that swell under the mouse ---------- */
+// Moves a little closer to where things should be on every frame, however long a frame takes.
+const closer = (from, to, passed, time) => from + (to - from) * (1 - Math.exp(-passed / time));
+
 // Like a Mac's dock: the nearest icon grows most, and the others move over for it.
 // `room` is how far the first icon may move to the left.
 function dock(row, grow, reach, room = Infinity) {
+  let items = [];
+  let rowLeft = 0;
+  let mouse = 0; // on the page
+  let x = 0; // in the row, following the mouse
+  let size = 0; // 0: all small, 1: fully swollen
+  let inside = false;
+  let frame = 0;
+  let last = 0;
   row.classList.add('dock');
-  row.addEventListener('pointermove', (e) => {
-    if (document.documentElement.classList.contains('low')) return;
-    const x = e.clientX - row.getBoundingClientRect().left + row.scrollLeft;
-    const items = [...row.children].map((item) => {
-      const left = item.offsetLeft;
-      const width = item.offsetWidth;
-      const far = Math.min(1, Math.abs(x - left - width / 2) / reach);
-      const size = 1 + grow * Math.cos((far * Math.PI) / 2) ** 2;
-      return { item, left, width, size, extra: width * (size - 1) };
-    });
+
+  // Places are read once, because reading them between changes is slow.
+  function look() {
+    items = [...row.children].map((item) => ({ item, left: item.offsetLeft, width: item.offsetWidth }));
+    rowLeft = 0;
+    for (let node = row; node; node = node.offsetParent) rowLeft += node.offsetLeft;
+  }
+
+  function step(time) {
+    const passed = last ? Math.min(40, time - last) : 16;
+    last = time;
+    const target = mouse - rowLeft + row.scrollLeft;
+    x = closer(x, target, passed, 24);
+    size = closer(size, inside ? 1 : 0, passed, 55);
+    const still = Math.abs(x - target) < 0.1 && Math.abs(size - (inside ? 1 : 0)) < 0.004;
+    if (still) size = inside ? 1 : 0;
+    const sizes = items.map(({ left, width }) => 1 + size * grow * Math.cos((Math.min(1, Math.abs(x - left - width / 2) / reach) * Math.PI) / 2) ** 2);
     // The spot under the mouse stays where it is.
     let shift = 0;
-    for (const { left, width, extra } of items) shift -= extra * Math.min(1, Math.max(0, (x - left) / width));
+    items.forEach(({ left, width }, i) => { shift -= width * (sizes[i] - 1) * Math.min(1, Math.max(0, (x - left) / width)); });
     shift = Math.max(shift, -room);
-    for (const { item, size, extra } of items) {
-      item.style.transform = `translateX(${shift.toFixed(2)}px) scale(${size.toFixed(4)})`;
-      shift += extra;
+    items.forEach(({ item, width }, i) => {
+      item.style.transform = size ? `translateX(${shift.toFixed(2)}px) scale(${sizes[i].toFixed(4)})` : '';
+      shift += width * (sizes[i] - 1);
+    });
+    frame = still ? 0 : requestAnimationFrame(step);
+    if (still) row.classList.remove('moving');
+  }
+
+  function go() {
+    if (frame || document.documentElement.classList.contains('low')) return;
+    row.classList.add('moving');
+    last = 0;
+    frame = requestAnimationFrame(step);
+  }
+
+  row.addEventListener('pointermove', (e) => {
+    mouse = e.clientX;
+    if (!inside || items[0]?.item.parentNode !== row) {
+      look();
+      if (!size) x = mouse - rowLeft + row.scrollLeft;
     }
+    inside = true;
+    go();
   });
-  row.addEventListener('pointerleave', () => { for (const item of row.children) item.style.transform = ''; });
+  row.addEventListener('pointerleave', () => { inside = false; go(); });
+  row.addEventListener('scroll', () => { if (inside) go(); }, { passive: true });
 }
+
+// Makes each step of the mouse wheel glide instead of jump. `side` is the way it scrolls.
+function glide(box, side) {
+  const [length, shown] = side === 'scrollLeft' ? ['scrollWidth', 'clientWidth'] : ['scrollHeight', 'clientHeight'];
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let target = 0;
+  let at = 0;
+  let frame = 0;
+  let last = 0;
+  const step = (time) => {
+    frame = 0;
+    if (Math.abs(box[side] - at) > 2) return; // something else has scrolled it
+    at = closer(at, target, last ? Math.min(40, time - last) : 16, 70);
+    last = time;
+    if (Math.abs(target - at) < 0.5) at = target;
+    box[side] = at;
+    if (at !== target) frame = requestAnimationFrame(step);
+  };
+  box.addEventListener('wheel', (e) => {
+    // Touchpads send many small steps, which are smooth already.
+    if (e.ctrlKey || (side === 'scrollTop' && (calm.matches || Math.abs(e.deltaY) < 40))) return;
+    e.preventDefault();
+    if (!frame) { target = at = box[side]; last = 0; }
+    target = Math.min(box[length] - box[shown], Math.max(0, target + (e.deltaY || e.deltaX)));
+    if (!frame && target !== at) frame = requestAnimationFrame(step);
+  }, { passive: false });
+}
+for (const id of ['list', 'ai-sessions', 'chat-log', 'settings']) glide($(id), 'scrollTop');
 dock(document.querySelector('nav'), 0.55, 62, 9);
 
 /* ---------- Tabs ---------- */
@@ -214,6 +289,7 @@ function copyRow(item) {
     setOpen(false);
     flash('Copied');
     island.blur();
+    setTimeout(refreshList, 600); // it is the newest now
   });
   row.append(text);
   return row;
@@ -242,7 +318,8 @@ $('list').classList.add('copies');
 $('recent-list').classList.add('copies');
 $('search').addEventListener('input', refreshList);
 $('clear').addEventListener('click', async () => { await island.clear(); refreshList(); });
-island.onCopied(() => { flash('Copied'); if (open) refreshList(); });
+// The lists are kept ready, so opening the panel has nothing to build.
+island.onCopied(() => { flash('Copied'); if (open) refreshList(); else setTimeout(refreshList, 600); });
 
 /* ---------- Folders ---------- */
 async function refreshFolders() {
@@ -273,7 +350,7 @@ $('add-folder').addEventListener('click', async () => {
   refreshFolders();
 });
 dock($('folder-list'), 0.2, 130);
-$('folder-list').addEventListener('wheel', (e) => { $('folder-list').scrollLeft += e.deltaY; }, { passive: true });
+glide($('folder-list'), 'scrollLeft');
 
 /* ---------- Claude Code and Codex ---------- */
 let usageTimer;
@@ -376,7 +453,11 @@ function watchUsage() {
   readUsage();
 }
 async function readUsage() {
-  try { tools = await island.usage(); showUsage(); } catch (err) { console.warn(err); }
+  try {
+    const news = await island.usage();
+    // Rebuilding the page would disturb scrolling, so only do it for real news.
+    if (JSON.stringify(news) !== JSON.stringify(tools)) { tools = news; showUsage(); }
+  } catch (err) { console.warn(err); }
   if (usageTimer) usageTimer = setTimeout(readUsage, 5000);
 }
 $('check-limits').addEventListener('click', async () => {
@@ -563,7 +644,8 @@ function chime() {
 }
 
 function tick() {
-  $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const now = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if ($('clock').textContent !== now) $('clock').textContent = now;
   if (!timer.running) return;
   timer.left = Math.max(0, timer.endsAt - Date.now());
   if (timer.left > 0) return renderTimer();
@@ -612,5 +694,7 @@ island.state().then((state) => {
 });
 renderTimer();
 render();
+measure();
+refresh();
 tick();
 setInterval(tick, 250);

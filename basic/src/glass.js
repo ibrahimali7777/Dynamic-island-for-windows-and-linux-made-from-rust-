@@ -1,11 +1,15 @@
 // Liquid glass. Takes a picture of the desktop behind the island and draws it as
 // clear glass would show it: softly blurred, a little darker, and bent at the edge.
-// It is drawn once, not on every frame, so moving the island stays smooth.
+// It is drawn once, not on every frame, and in short turns, so nothing has to wait for it.
 const Glass = (() => {
   const CORNER = 2.38; // the same corner as superellipse(1.25) in style.css
 
+  // Lets everything else go first whenever a few milliseconds have passed.
+  let started = 0;
+  const pause = () => (performance.now() - started < 5 ? null : new Promise((go) => setTimeout(() => { started = performance.now(); go(); })));
+
   // Three quick box blurs look like one smooth blur.
-  function blur(from, w, h, radius) {
+  async function blur(from, w, h, radius) {
     let a = Float32Array.from(from);
     let b = new Float32Array(a.length);
     const size = radius * 2 + 1;
@@ -22,35 +26,31 @@ const Glass = (() => {
       }
     };
     for (let pass = 0; pass < 3; pass++) {
-      for (let y = 0; y < h; y++) line(w, 4, y * w * 4);
+      for (let y = 0; y < h; y++) { line(w, 4, y * w * 4); if (y % 8 === 0) await pause(); }
       [a, b] = [b, a];
-      for (let x = 0; x < w; x++) line(h, w * 4, x * 4);
+      for (let x = 0; x < w; x++) { line(h, w * 4, x * 4); if (x % 8 === 0) await pause(); }
       [a, b] = [b, a];
     }
     return a;
   }
 
   // `data` is what the app sends: width, height, then blue, green, red and one unused byte per pixel.
-  function read(data, scale) {
+  async function read(data, scale) {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const [w, h] = new Uint32Array(bytes.slice(0, 8).buffer);
     if (!w || !h || bytes.length !== 8 + w * h * 4) return null;
-    const pixels = blur(bytes.subarray(8), w, h, Math.max(1, Math.round(3.4 * scale)));
+    const pixels = await blur(bytes.subarray(8), w, h, Math.max(1, Math.round(3.4 * scale)));
     return { w, h, pixels, scale };
   }
 
   // Draws a piece of glass of this size (in page pixels), hanging from the top centre.
-  function draw(canvas, behind, width, height, radius, top) {
+  async function draw(canvas, behind, width, height, radius, top) {
     const { w: sw, h: sh, pixels, scale } = behind;
     const w = Math.round(width * scale);
     const h = Math.round(height * scale);
     const r = radius * scale;
     const left = Math.round((sw - w) / 2);
     const down = Math.round(top * scale);
-    canvas.width = w;
-    canvas.height = h;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
     const image = new ImageData(w, h);
     const out = image.data;
 
@@ -84,6 +84,7 @@ const Glass = (() => {
     };
 
     for (let y = 0; y < h; y++) {
+      if (y % 4 === 0) await pause();
       const py = y + 0.5 - h / 2;
       const qy = Math.abs(py) - h / 2 + r;
       for (let x = 0; x < w; x++) {
@@ -119,9 +120,13 @@ const Glass = (() => {
           v += (255 - v) * shine;
           out[at + 2 - c] = v;
         }
-        out[at + 3] = 255;
+        out[at + 3] = Math.min(1, Math.max(0, depth + 0.5)) * 255; // see-through outside the shape
       }
     }
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
     canvas.getContext('2d').putImageData(image, 0, 0);
   }
 

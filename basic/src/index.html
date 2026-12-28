@@ -9,10 +9,10 @@
 <body>
   <div id="handle" aria-hidden="true"></div>
   <main id="island" data-state="idle">
-    <canvas class="glass" data-for="idle"></canvas>
-    <canvas class="glass" data-for="live"></canvas>
-    <canvas class="glass" data-for="message"></canvas>
-    <canvas class="glass" data-for="open"></canvas>
+    <div class="skin" data-for="idle"><canvas class="glass"></canvas></div>
+    <div class="skin" data-for="live"><canvas class="glass"></canvas></div>
+    <div class="skin" data-for="message"><canvas class="glass"></canvas></div>
+    <div class="skin" data-for="open"><canvas class="glass"></canvas></div>
     <header id="bar">
       <svg id="check" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path d="M6 10.4l2.8 2.8L14 7.6"/></svg>
       <span id="message" role="status"></span>

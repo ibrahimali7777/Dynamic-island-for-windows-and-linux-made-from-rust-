@@ -1,9 +1,11 @@
 /* Apple's San Francisco font may not be shipped inside a Windows app, so it is
-   used when installed; otherwise Inter, a close open-source match, is used. */
-@font-face { font-family: "Island Inter"; src: url("fonts/inter-latin-ext-opsz-normal.woff2"); font-weight: 100 900; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20CF; }
-@font-face { font-family: "Island Inter"; src: url("fonts/inter-latin-opsz-normal.woff2"); font-weight: 100 900; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2212; }
+   used when installed; otherwise Inter, the closest open-source match, is used. Its
+   letters are a little larger, so it is made smaller to match Apple's proportions. */
+@font-face { font-family: "Island Inter"; src: url("fonts/inter-latin-ext-opsz-normal.woff2"); font-weight: 100 900; size-adjust: 97%; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20CF; }
+@font-face { font-family: "Island Inter"; src: url("fonts/inter-latin-opsz-normal.woff2"); font-weight: 100 900; size-adjust: 97%; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2212; }
 
 :root {
+  --font: "SF Pro Text", "SF Pro", "SF Pro Display", "Island Inter", "Segoe UI", sans-serif;
   --text: #fff;
   --muted: #ffffffb3;
   --fill: #ffffff14;
@@ -30,39 +32,68 @@ body {
   justify-content: center;
   align-items: flex-start;
   padding-top: 5px;
-  font: 12px/1.4 "SF Pro Text", "SF Pro", "Island Inter", "Segoe UI", sans-serif;
-  letter-spacing: -.006em;
+  font: 12px/1.4 var(--font);
+  letter-spacing: -.008em;
   color: var(--text);
   user-select: none;
 }
 
 /* ---------- Island ---------- */
+/* The island jumps to its new size at once. What is seen are its skins, one for each
+   shape: they stretch from the old shape to the new one while they fade into each
+   other. A computer can do that with finished pictures, without drawing anything. */
 #island {
+  --w: 108;
+  --h: 30;
   position: relative;
-  width: 108px;
-  height: 30px;
+  width: calc(var(--w) * 1px);
+  height: calc(var(--h) * 1px);
   flex: none;
-  overflow: hidden;
-  background: var(--glass);
+  will-change: transform;
+  transition: transform .3s var(--spring), translate .4s var(--spring);
+}
+#island[data-state="live"] { --w: 152; }
+#island[data-state="message"] { --w: 168; }
+#island[data-state="open"] { --w: 460; --h: 236; width: var(--panel-w); height: var(--panel-h); }
+#island:not([data-state="open"]):hover { transform: scale(1.05); }
+
+.skin {
+  --sw: 108;
+  --sh: 30;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(var(--sw) * 1px);
+  height: calc(var(--sh) * 1px);
+  margin-left: calc(var(--sw) * -.5px);
   border-radius: 15px;
+  background: var(--glass);
   /* A faint edge keeps the island visible over dark wallpapers. */
   box-shadow: inset 0 0 0 1px #ffffff14;
-  transition: width .3s var(--quick), height .3s var(--quick), border-radius .3s var(--quick), transform .3s var(--spring);
+  opacity: 0;
+  transform: scale(calc(var(--w) / var(--sw)), calc(var(--h) / var(--sh)));
+  transform-origin: top;
+  transition: transform .34s var(--quick), opacity .14s .1s;
+  will-change: transform, opacity;
+  pointer-events: none;
 }
-#island[data-state="live"] { width: 152px; }
-#island[data-state="message"] { width: 168px; }
-#island[data-state="open"] {
-  transition: width .42s var(--spring), height .42s var(--spring), border-radius .42s var(--spring), transform .2s;
+.skin[data-for="live"] { --sw: 152; }
+.skin[data-for="message"] { --sw: 168; }
+.skin[data-for="open"] {
+  --sw: 460;
+  --sh: 236;
   width: var(--panel-w);
   height: var(--panel-h);
+  margin-left: calc(var(--panel-w) / -2);
   border-radius: 28px;
   corner-shape: superellipse(1.25); /* Apple's continuous corner */
-  box-shadow: inset 0 0 0 1px #ffffff14, 0 6px 18px #00000047;
+  box-shadow: inset 0 0 0 1px #ffffff14, 0 8px 22px #00000052;
 }
-#island:not([data-state="open"]):hover { transform: scale(1.05); }
-/* Hidden at the top: the island slides away and leaves a thin line. Only things a
-   computer can move without redrawing them are animated here. */
-#island { will-change: transform; }
+[data-state="idle"] [data-for="idle"], [data-state="live"] [data-for="live"], [data-state="message"] [data-for="message"] { opacity: 1; transition: transform .34s var(--quick), opacity .12s .08s; }
+[data-state="open"] .skin { transition: transform .42s var(--spring), opacity .12s .04s; }
+[data-state="open"] [data-for="open"] { opacity: 1; transition: transform .42s var(--spring), opacity .08s; }
+
+/* Hidden at the top: the island slides away and leaves a thin line. */
 #handle {
   position: absolute;
   top: 0;
@@ -77,17 +108,16 @@ body {
 }
 #handle::before { content: ""; position: absolute; inset: 0 0 2px; border-radius: 0 0 4px 4px; background: #7d7d8c; box-shadow: 0 0 0 1px #ffffff66; }
 .tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .16s .12s, transform .26s .12s var(--quick); }
-.tucked:has(#island[data-state="live"]) #handle::before { background: var(--accent); }
-.tucked #island:is([data-state="idle"], [data-state="live"]) { transform: translateY(-46px); transition: width .2s, height .2s, border-radius .2s, transform .26s var(--quick); }
+body.live #handle::before { background: var(--accent); }
+.tucked #island:is([data-state="idle"], [data-state="live"]) { transform: translateY(-46px); transition: transform .26s var(--quick); }
 
-/* Glass: glass.js draws the desktop behind, bent at the edge, once per size. */
-.glass { position: absolute; top: 0; left: 50%; translate: -50%; opacity: 0; pointer-events: none; transition: opacity .18s; }
-.lens { background: none; box-shadow: none; }
-.lens[data-state="idle"] [data-for="idle"], .lens[data-state="live"] [data-for="live"],
-.lens[data-state="message"] [data-for="message"], .lens[data-state="open"] [data-for="open"] { opacity: 1; }
-.lens.dragging { background: var(--glass); }
-.lens.dragging .glass { opacity: 0; }
-#island.lens[data-state="open"] { box-shadow: 0 8px 22px #00000052; }
+/* Glass: glass.js draws the desktop behind, bent at the edge, once per shape. */
+.glass { display: none; }
+.lens .glass { display: block; }
+.lens .skin { background: none; box-shadow: none; }
+.lens .skin[data-for="open"] { box-shadow: 0 8px 22px #00000052; }
+.lens.dragging .skin { background: var(--glass); }
+.lens.dragging .glass { visibility: hidden; }
 
 #bar {
   position: absolute;
@@ -119,20 +149,26 @@ body {
 
 /* The timer splits off into its own bubble while a message is showing. */
 #bubble {
+  position: absolute;
+  left: calc(50% + 72px);
   display: grid;
   place-items: center;
-  width: 0;
+  width: 30px;
   height: 30px;
   flex: none;
   background: var(--glass);
   border-radius: 15px;
   opacity: 0;
   transform: translateX(-24px) scale(.5);
-  transition: width .45s var(--spring), margin .45s var(--spring), transform .45s var(--spring), opacity .2s;
+  pointer-events: none;
+  transition: transform .45s var(--spring), opacity .2s;
 }
-#bubble.split { width: 30px; margin-left: 6px; opacity: 1; transform: none; box-shadow: inset 0 0 0 1px #ffffff14; }
+#island.split { translate: -18px; }
+#bubble.split { opacity: 1; transform: none; box-shadow: inset 0 0 0 1px #ffffff14; }
 
 /* ---------- Panel ---------- */
+/* Each list scrolls as one finished picture, instead of being drawn again on every frame. */
+#list, #ai-sessions, #chat-log, #folder-list, #settings { will-change: transform; }
 #panel {
   position: absolute;
   top: 0;
@@ -153,7 +189,7 @@ body {
 }
 [data-state="open"] #panel { opacity: 1; visibility: visible; transform: none; transition: opacity .2s .05s, transform .45s var(--spring), visibility 0s; }
 [data-state="open"] #panel :is(button, input, textarea, label, ul, .card) { pointer-events: auto; }
-section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; }
+section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; animation: page .22s ease-out; }
 
 button, input, textarea { font: inherit; letter-spacing: inherit; color: inherit; border: 0; }
 button { border-radius: 99px; padding: 5px 12px; background: var(--fill); font-weight: 500; cursor: pointer; }
@@ -205,8 +241,8 @@ button:hover { background: var(--fill-hover); }
 }
 #top nav button:is(:hover, :focus-visible)::after { opacity: 1; transform: translate(-50%, 0); }
 .low #top nav button::after { font-size: 11px; }
-.dock > * { transform-origin: 0 0; transition: transform .13s ease-out; }
-.dock:hover > * { transition-duration: .07s; }
+.dock > * { transform-origin: 0 0; }
+.dock.moving > * { will-change: transform; }
 #folder-list.dock > * { transform-origin: 0 100%; }
 
 #battery { margin-left: auto; padding-right: 4px; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -227,7 +263,7 @@ input[type="search"], textarea { width: 100%; padding: 5px 12px; background: var
 #focus, #recent, #to-folders { border-radius: 17px; }
 #focus { display: grid; grid-template-columns: 1fr auto; align-items: end; }
 #focus .label { grid-column: 1 / -1; }
-#focus-time { font-size: 20px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+#focus-time { font-family: "SF Pro Display", var(--font); font-size: 20px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 #focus-go, #timer-go { background: var(--accent-fill); color: var(--accent); font-weight: 600; }
 #focus-go { padding: 3px 9px; font-size: 11px; }
 :is(#focus-go, #timer-go):hover { background: var(--accent-fill-hover); }
@@ -287,7 +323,7 @@ ul { list-style: none; padding: 0; }
 .track.steps i { background: var(--ai); }
 #check-limits { padding: 4px 10px; font-size: 11px; flex: none; }
 button:disabled { opacity: .6; cursor: default; }
-#ai-sessions { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(#000 82%, #0004); }
+#ai-sessions { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 #ai-sessions li { display: flex; gap: 10px; padding: 3px 0 3px 13px; position: relative; }
 #ai-sessions li + li { box-shadow: 0 -1px #ffffff17; }
 #ai-sessions li::before { content: ""; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #ffffff59; }
@@ -316,7 +352,7 @@ button:disabled { opacity: .6; cursor: default; }
 #panel .problem p { color: #ffc27a; }
 .copy-answer { margin-top: 5px; padding: 2px 9px; font-size: 11px; color: var(--muted); }
 #chat-start { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
-#chat-start b { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+#chat-start b { font-family: "SF Pro Display", var(--font); font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
 #chat-start p { max-width: 330px; font-size: 11.5px; }
 #chat-ideas { display: flex; gap: 6px; }
 #chat-ideas button { font-size: 11.5px; padding: 5px 11px; }
@@ -354,7 +390,7 @@ li:nth-child(6n + 6) .folder { --a: #d7a2ff; --b: #8a3ff0; }
 /* Note, timer, settings */
 textarea { flex: 1; resize: none; padding: 10px 13px; border-radius: 16px; }
 #timer { align-items: center; justify-content: center; gap: 10px; }
-#timer-time { color: var(--accent); font: 300 42px/1 "SF Pro Display", "SF Pro", "Island Inter", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+#timer-time { color: var(--accent); font: 300 42px/1 "SF Pro Display", var(--font); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 #presets, .actions { display: flex; gap: 6px; }
 #presets .chosen { box-shadow: inset 0 0 0 1px var(--accent); }
 .actions button { min-width: 88px; padding: 6px 14px; font-weight: 600; font-size: 12px; }
@@ -370,6 +406,7 @@ label.setting { cursor: pointer; }
 [role="switch"]:checked { background: #30b14c; }
 [role="switch"]:checked::before { transform: translateX(14px); }
 
+@keyframes page { from { opacity: 0; transform: translateY(5px); } }
 @keyframes breathe { to { opacity: .35; } }
 @keyframes arrive { from { opacity: 0; scale: .8; } }
 /* Low-end PC: plain colours and short, simple movements. */
@@ -382,9 +419,9 @@ label.setting { cursor: pointer; }
   --spring: ease-out;
 }
 .low .glass { display: none; }
-.low #island { background: #000; box-shadow: inset 0 0 0 1px #ffffff24; }
-.low :is(#island, #bubble, #panel, #handle) { transition-duration: .16s !important; transition-delay: 0s !important; }
-.low .working::before, .low .waiting p::before { animation: none !important; }
+.low .skin { box-shadow: inset 0 0 0 1px #ffffff24; }
+.low :is(#island, #bubble, #panel, #handle, .skin) { transition-duration: .16s !important; transition-delay: 0s !important; }
+.low :is(section, .working::before), .low .waiting p::before { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; }

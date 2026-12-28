@@ -157,6 +157,16 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
     await page.getByText('You said Summarize this').waitFor();
   }
   await page.click('[data-tab=settings]');
+  // One step of the wheel glides through places on the way, and ends exactly there.
+  const stops = await page.evaluate(() => new Promise((done) => {
+    const box = document.getElementById('settings');
+    const seen = [];
+    box.scrollTop = 0;
+    box.addEventListener('scroll', () => seen.push(box.scrollTop));
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    setTimeout(() => { box.scrollTop = 0; done(seen); }, 900);
+  }));
+  assert.ok(stops.length >= 4 && stops.at(-1) === 50, `the wheel glides: ${stops}`);
   await page.click('[data-power=low]'); await page.waitForSelector('html.low');
   await page.click('[data-power=high]'); await page.waitForSelector('html:not(.low)');
   await page.click('[data-power=low]');
@@ -164,11 +174,12 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await app.evaluate(({ BrowserWindow }) => { global.covered = setInterval(() => BrowserWindow.getAllWindows()[0].webContents.send('covered', true), 20); });
   await page.mouse.move(250, 290); await state('live');
   await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 0);
-  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('handle')).pointerEvents), 'auto');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('handle')).pointerEvents === 'auto');
   await page.mouse.move(250, 2); await state('open'); // the thin line opens it too
   await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().top >= 0);
   await page.mouse.move(250, 290); await state('live');
-  await app.evaluate(() => clearInterval(global.covered));
+  await app.evaluate(({ BrowserWindow }) => { clearInterval(global.covered); BrowserWindow.getAllWindows()[0].webContents.send('covered', false); });
+  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().top >= 0);
 
   at('dragging');
   // Slide the island to the right, and check it stops at the screen edge.
