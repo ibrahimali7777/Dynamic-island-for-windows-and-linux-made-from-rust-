@@ -27,8 +27,6 @@ pub enum Event {
     Fullscreen(bool),
     ShellRestarted,
     Show,
-    /// The strip should become tall (panel open) or normal again.
-    Strip(bool),
     /// The page opened or closed its panel.
     Panel(bool),
 }
@@ -261,7 +259,7 @@ pub fn set_foreground(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
 }
 
-/// Other apps' ordinary windows that are neither minimized nor maximized.
+/// Other apps' ordinary windows that are not minimized.
 fn ordinary_windows() -> Vec<(HWND, RECT)> {
     let mut found = vec![];
     unsafe {
@@ -289,7 +287,7 @@ fn ordinary_windows() -> Vec<(HWND, RECT)> {
 }
 
 fn movable(h: HWND) -> bool {
-    unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && !IsZoomed(h).as_bool() }
+    unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
 fn put(h: HWND, r: RECT) {
@@ -297,41 +295,47 @@ fn put(h: HWND, r: RECT) {
     let _ = unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, quiet) };
 }
 
-/// Moves other windows out of the open panel's way, and puts them back afterwards.
-/// Maximized windows follow the reserved strip by themselves.
-#[derive(Default)]
-pub struct Aside {
-    before: Vec<(HWND, RECT)>,
-    moved: Vec<(HWND, RECT, RECT)>,
+struct Moved {
+    window: HWND,
+    from: RECT,
+    to: RECT,
+    maximized: bool,
 }
 
-impl Aside {
-    /// Call before the strip grows.
-    pub fn remember(&mut self) {
-        self.before = ordinary_windows();
-    }
+/// Moves other windows out of the open panel's way, and puts them back afterwards.
+/// It moves only those windows. Changing the reserved strip instead would make
+/// Windows rearrange the whole desktop, icons included, every time.
+#[derive(Default)]
+pub struct Aside(Vec<Moved>);
 
-    /// Call once Windows has rearranged for the taller strip.
+impl Aside {
     pub fn push(&mut self, zone: RECT) {
-        for (h, rect) in self.before.drain(..) {
-            let Some(mut now) = bounds(h) else { continue };
-            if now.left < zone.right && now.right > zone.left && now.top < zone.bottom && now.bottom > zone.top {
-                let by = zone.bottom - now.top;
-                now.top += by;
-                now.bottom += by;
-                put(h, now);
+        let mut work = RECT::default();
+        let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut work).cast()), Default::default()) };
+        for (window, from) in ordinary_windows() {
+            if from.left >= zone.right || from.right <= zone.left || from.top >= zone.bottom || from.bottom <= zone.top {
+                continue;
             }
-            if (now.left, now.top) != (rect.left, rect.top) {
-                self.moved.push((h, rect, now));
+            let maximized = unsafe { IsZoomed(window).as_bool() };
+            let mut to = from;
+            if maximized {
+                // It hangs over the edge a little, and keeps its bottom where it is.
+                to.top = zone.bottom - (work.top - from.top).clamp(0, 20);
+            } else {
+                to.top = zone.bottom;
+                to.bottom += to.top - from.top;
             }
+            put(window, to);
+            self.0.push(Moved { window, from, to, maximized });
         }
     }
 
-    /// Call once the strip is normal again. Leaves alone any window the user has moved since.
+    /// Leaves alone any window the user has moved since.
     pub fn put_back(&mut self) {
-        for (h, rect, now) in self.moved.drain(..) {
-            if movable(h) && bounds(h).is_some_and(|at| (at.left, at.top) == (now.left, now.top)) {
-                put(h, rect);
+        for Moved { window, from, to, maximized } in self.0.drain(..) {
+            let same = bounds(window).is_some_and(|at| (at.left, at.top) == (to.left, to.top));
+            if same && movable(window) && unsafe { IsZoomed(window).as_bool() } == maximized {
+                put(window, from);
             }
         }
     }
@@ -364,7 +368,7 @@ pub fn start_splash(position: f64, window_width: f64) {
         let screen = screen();
         let scale = f64::from(GetDpiForSystem()) / 96.0;
         let px = |v: f64| (v * scale).round() as i32;
-        let (width, height) = (px(122.0), px(34.0));
+        let (width, height) = (px(108.0), px(30.0));
         let room = f64::from(screen.right - screen.left) - window_width * scale;
         let x = screen.left + (room.max(0.0) * position + (window_width.min(f64::from(screen.right - screen.left) / scale) * scale - f64::from(width)) / 2.0).round() as i32;
         let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;

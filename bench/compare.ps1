@@ -35,10 +35,10 @@ function Open($app) {
   WaitFor { [S]::Dark($mid - 50, 20) } 40 "$($app.Name) to appear"
   $shown = $t.Elapsed.TotalMilliseconds
   # The mouse is already waiting there, so the panel opens as soon as the app can react.
-  WaitFor { [S]::Dark($mid, 322) } 40 "$($app.Name) to react"
+  WaitFor { [S]::Dark($mid, 200) } 40 "$($app.Name) to react"
   $ready = $t.Elapsed.TotalMilliseconds
   [S]::SetCursorPos(5, 700) | Out-Null
-  WaitFor { -not [S]::Dark($mid, 322) } 10 'the panel to close'
+  WaitFor { -not [S]::Dark($mid, 200) } 10 'the panel to close'
   $shown, $ready
 }
 function Close-App($app) {
@@ -89,7 +89,7 @@ foreach ($round in 1..2) {
       Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
       $t = [Diagnostics.Stopwatch]::StartNew()
       try { [Windows.Forms.Clipboard]::SetText("copy $round $i $($a.Name)") } catch { $a.Failed++; continue }
-      WaitFor { [S]::Dark($mid + 91, 22) } 5 "Copied to show in $($a.Name), try $i"
+      WaitFor { [S]::Dark($mid + 78, 20) } 5 "Copied to show in $($a.Name), try $i"
       $a.Copy += $t.Elapsed.TotalMilliseconds
     }
     Start-Sleep 3

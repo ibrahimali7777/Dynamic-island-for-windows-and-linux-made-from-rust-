@@ -174,13 +174,13 @@ w.show_all(); Gtk.main()
     check("island is in the centre, under the top bar", mid == 800 and y0 == before["y"], f"middle {mid}, top {y0}, bar ends at {before['y']}")
     check("the pill is drawn", light("1-resting", mid - 40, y0 + 20) < 20 < light("1-resting", mid - 90, y0 + 20), "black pill, wallpaper beside it")
     top = window("MaxTest")["y"]
-    check("maximized window starts below the island", top == y0 + 44, f"window top {top}, was {before['y']}")
+    check("maximized window starts below the island", top == y0 + 40, f"window top {top}, was {before['y']}")
 
     big.stdin.write("Hello from a Wayland app\n"); big.stdin.flush()
     # The app may only copy while it has the keyboard.
     time.sleep(0.6)
     shot("2-copied")
-    check("a copy in another app is noticed", light("2-copied", mid - 70, y0 + 20) < 20, "the pill grew")
+    check("a copy in another app is noticed", light("2-copied", mid - 79, y0 + 20) < 20, "the pill grew")
     time.sleep(2)
 
     normal = gtk_app("FloatTest")
@@ -189,9 +189,9 @@ w.show_all(); Gtk.main()
     move(mid, y0 + 20)
     time.sleep(1.5)
     shot("3-open")
-    check("the panel is drawn", light("3-open", mid - 290, y0 + 320) < 60, light("3-open", mid - 290, y0 + 320))
+    check("the panel is drawn", light("3-open", mid - 215, y0 + 200) < 60, light("3-open", mid - 215, y0 + 200))
     top = window("MaxTest")["y"]
-    check("maximized window moves aside when it opens", top >= y0 + 340, f"window top {top}")
+    check("maximized window moves aside when it opens", top >= y0 + 240, f"window top {top}")
     print("INFO  normal window:", float_before, "->", window("FloatTest"))
     focus = next((w["title"] for w in js(WINDOWS) if w["focus"]), None)
     check("opening it does not take the keyboard", focus == "FloatTest", focus)
@@ -199,13 +199,13 @@ w.show_all(); Gtk.main()
     move(200, 700)
     time.sleep(1.5)
     top = window("MaxTest")["y"]
-    check("moving away closes it", top == y0 + 44, f"window top {top}")
+    check("moving away closes it", top == y0 + 40, f"window top {top}")
     move(mid, y0 + 20)
     time.sleep(1)
-    click(mid - 236, y0 + 38)  # Clipboard tab
+    click(mid - 163, y0 + 27)  # Clipboard tab
     time.sleep(0.5)
     shot("4-clipboard")
-    click(mid - 180, y0 + 85)  # search box
+    click(mid - 150, y0 + 61)  # search box
     time.sleep(0.5)
     focus = window("Dynamic Island")["focus"]
     for code in (35, 18, 38, 38, 24):  # h e l l o
@@ -220,7 +220,7 @@ w.show_all(); Gtk.main()
     move(200, 700)
     time.sleep(1.5)
     shot("6-closed")
-    check("windows return when it closes", window("MaxTest")["y"] == y0 + 44 and window("FloatTest")["y"] == float_before["y"],
+    check("windows return when it closes", window("MaxTest")["y"] == y0 + 40 and window("FloatTest")["y"] == float_before["y"],
           f"maximized {window('MaxTest')['y']}, normal {window('FloatTest')['y']}")
 
     good = 0
@@ -228,10 +228,10 @@ w.show_all(); Gtk.main()
         w = window("Dynamic Island")
         start_x = w["x"] + w["w"] // 2
         by = 120 if i % 2 == 0 else -120
-        move(start_x, y0 + 22)
+        move(start_x, y0 + 20)
         time.sleep(0.05 if i % 4 < 2 else 0.9)
         button(True)
-        move(start_x + by, y0 + 22, 12)
+        move(start_x + by, y0 + 20, 12)
         time.sleep(0.15)
         button(False)
         time.sleep(0.3)
@@ -241,7 +241,7 @@ w.show_all(); Gtk.main()
         move(200, 700)
         time.sleep(0.8)
     time.sleep(1)
-    check("closes after dragging", window("MaxTest")["y"] == y0 + 44, window("MaxTest")["y"])
+    check("closes after dragging", window("MaxTest")["y"] == y0 + 40, window("MaxTest")["y"])
     check("dragging follows the mouse", good == 6, f"{good} of 6")
 
     full = gtk_app("FullTest", "full")
@@ -255,7 +255,7 @@ w.show_all(); Gtk.main()
     code = second.wait(5)
     time.sleep(1.2)
     shot("8-opened-again")
-    check("starting it again opens the running one", code == 0 and window("MaxTest")["y"] >= y0 + 340, f"exit {code}, window top {window('MaxTest')['y']}")
+    check("starting it again opens the running one", code == 0 and window("MaxTest")["y"] >= y0 + 240, f"exit {code}, window top {window('MaxTest')['y']}")
     check("still running", island.poll() is None)
     if island.poll() is None:
         island.terminate()

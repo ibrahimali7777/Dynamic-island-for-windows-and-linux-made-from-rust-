@@ -10,11 +10,11 @@ const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
 
-const WIDTH = 680;
-const HEIGHT = 400;
+const WIDTH = 500;
+const HEIGHT = 300;
 const NEAR = 150; // how close to the window the mouse is watched closely
-const STRIP = 44; // height kept clear for the island
-const PANEL = { width: 620, height: 346 }; // the open panel in style.css, with a small gap below
+const STRIP = 40; // height kept clear for the island
+const PANEL = { width: 460, height: 246 }; // the open panel in style.css, with a small gap below
 const SHORTCUT = 'Control+Shift+Space';
 const POLL_MS = 100;
 const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href;
@@ -43,7 +43,6 @@ let saved;
 let strip;
 let stripTop = 0;
 let aside;
-let panelOpen = false;
 let hiddenByUser = false;
 let hiddenByFullscreen = false;
 let drag = null;
@@ -77,7 +76,7 @@ function layout() {
     const { bounds, scaleFactor } = screen.getPrimaryDisplay();
     // The main display always starts at 0,0 on Windows.
     const top = strip.reserve({
-      left: 0, top: 0, right: Math.round(bounds.width * scaleFactor), height: Math.round((panelOpen ? PANEL.height : STRIP) * scaleFactor),
+      left: 0, top: 0, right: Math.round(bounds.width * scaleFactor), height: Math.round(STRIP * scaleFactor),
     });
     stripTop = Math.round(top / scaleFactor);
   } else {
@@ -89,7 +88,7 @@ function layout() {
 
 // The open panel in real pixels.
 function panelZone() {
-  const { scaleFactor } = screen.getPrimaryDisplay();
+  const { scaleFactor, workArea } = screen.getPrimaryDisplay();
   const b = win.getBounds();
   const left = b.x + (b.width - PANEL.width) / 2;
   return {
@@ -97,6 +96,7 @@ function panelZone() {
     right: Math.round((left + PANEL.width) * scaleFactor),
     top: Math.round(b.y * scaleFactor),
     bottom: Math.round((b.y + PANEL.height) * scaleFactor),
+    workTop: Math.round(workArea.y * scaleFactor),
   };
 }
 
@@ -293,7 +293,7 @@ app.whenReady().then(() => {
     onFullscreen: (on) => { hiddenByFullscreen = on; updateVisibility(); },
     onShellRestart: layout,
   });
-  aside = new Aside((open) => { panelOpen = open; layout(); }, panelZone);
+  aside = new Aside(panelZone);
   layout();
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', updateVisibility);

@@ -61,7 +61,7 @@ Start-Sleep 3
 $island = [W]::FindWindow([NullString]::Value, 'Dynamic Island')
 Check 'island is visible' ([W]::IsWindowVisible($island)) $island
 $top = [W]::Top()
-Check 'strip is reserved' ($top -ge $before + 40) "work area starts at $top, was $before, after $took s on the very first start"
+Check 'strip is reserved' ($top -ge $before + 36) "work area starts at $top, was $before, after $took s on the very first start"
 
 $form = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = '{0}'; {1}; [Windows.Forms.Application]::Run(`$f)"
 $max = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'MaxTest', '$f.WindowState = ''Maximized''')
@@ -76,6 +76,12 @@ $float = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($
 Start-Sleep 4
 function TopOf($title) { $q = New-Object R; [W]::GetWindowRect([W]::FindWindow([NullString]::Value, $title), [ref]$q) | Out-Null; $q.T }
 $floatTop = TopOf 'FloatTest'; $maxTop = TopOf 'MaxTest'
+# A real browser, because its tabs are what must not be covered.
+Start-Process msedge -ArgumentList '--start-maximized', '--no-first-run', '--disable-features=msEdgeStartupBoost', 'about:blank'
+function EdgeTop { $e = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)[0]; if (-not $e) { return -999 }; $q = New-Object R; [W]::GetWindowRect($e.MainWindowHandle, [ref]$q) | Out-Null; $q.T }
+Until { (EdgeTop) -gt -900 } 20 | Out-Null
+Start-Sleep 4
+$edgeTop = EdgeTop
 Set-Clipboard 'Copied from another Windows app'
 Start-Sleep -Milliseconds 900
 Shot 'windows-2-copied'
@@ -89,23 +95,27 @@ Check 'never breaks copying in other apps' ($bad -eq 0) "$bad of 15 copies faile
 Set-Clipboard 'Copied from another Windows app'
 Start-Sleep 1
 [W]::SetCursorPos($mid - 4, $before + 20) | Out-Null; Start-Sleep -Milliseconds 100
-[W]::SetCursorPos($mid, $before + 22) | Out-Null
-$opened = Until { (Light $mid 322) -lt 0.2 }
-$aside = Until { (TopOf 'FloatTest') -ge 330 -and (TopOf 'MaxTest') -ge 330 }
+[W]::SetCursorPos($mid, $before + 20) | Out-Null
+$opened = Until { (Light $mid 200) -lt 0.2 }
+$aside = Until { (TopOf 'FloatTest') -ge 236 -and (TopOf 'MaxTest') -ge 236 }
 Start-Sleep -Milliseconds 700
 Shot 'windows-3-open'
 Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "after $opened s"
-[W]::SetCursorPos($mid - 112, 73) | Out-Null; Start-Sleep -Milliseconds 300
+[W]::SetCursorPos($mid - 60, 60) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
 Shot 'windows-4-timer'
-Check 'windows move aside when it opens' ($aside -ge 0 -and $aside -lt 2 -and (TopOf 'FloatTest') -ge 330 -and (TopOf 'MaxTest') -ge 330) "after $aside s, normal window at $(TopOf 'FloatTest'), was $floatTop; maximized at $(TopOf 'MaxTest'), was $maxTop"
+Check 'windows move aside when it opens' ($aside -ge 0 -and $aside -lt 2 -and (TopOf 'FloatTest') -ge 236 -and (TopOf 'MaxTest') -ge 236) "after $aside s, normal window at $(TopOf 'FloatTest'), was $floatTop; maximized at $(TopOf 'MaxTest'), was $maxTop"
+Check 'a browser moves aside too' ((EdgeTop) -ge 236) "top at $(EdgeTop), was $edgeTop"
+Check 'the desktop and its icons stay still' ([W]::Top() -eq $top) "work area starts at $([W]::Top())"
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 2
+Check 'the browser returns' ((EdgeTop) -eq $edgeTop) "top at $(EdgeTop)"
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 Check 'windows return to their places' ($floatTop -eq (TopOf 'FloatTest') -and $maxTop -eq (TopOf 'MaxTest')) "normal window at $(TopOf 'FloatTest'), maximized at $(TopOf 'MaxTest')"
 Stop-Process -Id $float.Id
 Start-Sleep 1
-Check 'moving away closes it' ((Light $mid 322) -gt 0.5) "brightness $(Light $mid 322)"
+Check 'moving away closes it' ((Light $mid 200) -gt 0.5) "brightness $(Light $mid 200)"
 
 $full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
 Start-Sleep 5

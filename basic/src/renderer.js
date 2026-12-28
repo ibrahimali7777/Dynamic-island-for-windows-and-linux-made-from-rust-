@@ -23,9 +23,9 @@ function setOpen(value) {
   clearTimeout(hoverTimer);
   if (open === value) return;
   open = value;
-  // Windows wait a moment, so a quick pass of the mouse does not move them.
+  // Windows wait until the island has opened, so both movements stay smooth.
   clearTimeout(asideTimer);
-  asideTimer = setTimeout(() => island.panelOpen(open), open ? 150 : 300);
+  asideTimer = setTimeout(() => island.panelOpen(open), open ? 250 : 200);
   if (open) refresh();
   else document.activeElement?.blur();
   render();
@@ -50,7 +50,7 @@ function enter() {
   island.setInteractive(true);
   clearTimeout(hoverTimer);
   // A short delay stops it opening when the mouse only passes by.
-  if (!open) hoverTimer = setTimeout(() => setOpen(true), 60);
+  if (!open) hoverTimer = setTimeout(() => setOpen(true), 100);
 }
 
 island.onCursor((x, y) => {

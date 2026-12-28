@@ -1,7 +1,8 @@
 // Moves other windows out of the open panel's way, and puts them back afterwards.
-// Maximized windows follow the reserved strip by themselves; this looks after the rest.
+// It moves only those windows. Changing the reserved strip instead would make
+// Windows rearrange the whole desktop, icons included, every time.
 
-const SETTLE_MS = 250; // time Windows needs to rearrange after the strip changes
+const SETTLE_MS = 250; // time other apps need to finish moving
 const GW_HWNDNEXT = 2;
 const GW_OWNER = 4;
 const GWL_STYLE = -16;
@@ -14,9 +15,8 @@ const SWP_QUIET = 0x4 | 0x10 | 0x4000; // keep order, do not activate, do not wa
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 class Aside {
-  // `setStrip(open)` makes the strip tall or normal. `zone()` is the open panel in real pixels.
-  constructor(setStrip, zone) {
-    this.setStrip = setStrip;
+  // `zone()` is the open panel in real pixels, and where maximized windows normally start.
+  constructor(zone) {
     this.zone = zone;
     this.wanted = false;
     this.done = false;
@@ -43,12 +43,12 @@ class Aside {
     return this.getRect(h, r) ? r : null;
   }
 
-  // Other apps' ordinary windows that are neither minimized nor maximized.
+  // Other apps' ordinary windows that are not minimized.
   windows() {
     const found = [];
     let h = this.top(0);
     for (let i = 0; Number(h) && i < 5000; i++, h = this.next(h, GW_HWNDNEXT)) {
-      if (!this.visible(h) || this.minimized(h) || this.maximized(h) || Number(this.next(h, GW_OWNER))) continue;
+      if (!this.visible(h) || this.minimized(h) || Number(this.next(h, GW_OWNER))) continue;
       if (!(this.style(h, GWL_STYLE) & WS_FRAME) || this.style(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) continue;
       const pid = [0];
       this.processOf(h, pid);
@@ -56,7 +56,7 @@ class Aside {
       const cloaked = [0];
       this.attribute(h, DWMWA_CLOAKED, cloaked, 4);
       const rect = cloaked[0] ? null : this.rect(h);
-      if (rect) found.push({ h, rect });
+      if (rect) found.push({ h, rect, max: Boolean(this.maximized(h)) });
     }
     return found;
   }
@@ -73,42 +73,33 @@ class Aside {
     try {
       while (this.done !== this.wanted) {
         this.done = this.wanted;
-        if (this.done) await this.push();
-        else await this.restore();
+        if (this.done) this.push();
+        else this.putBack();
+        await sleep(SETTLE_MS);
       }
     } finally {
       this.busy = false;
     }
   }
 
-  async push() {
-    const before = this.windows();
-    this.setStrip(true);
-    await sleep(SETTLE_MS);
+  push() {
     const zone = this.zone();
-    for (const { h, rect } of before) {
-      let now = this.rect(h);
-      if (!now) continue;
-      if (now.left < zone.right && now.right > zone.left && now.top < zone.bottom && now.bottom > zone.top) {
-        const by = zone.bottom - now.top;
-        now = { left: now.left, right: now.right, top: now.top + by, bottom: now.bottom + by };
-        this.place(h, now);
-      }
-      if (now.left !== rect.left || now.top !== rect.top) this.moved.push({ h, rect, now });
+    for (const { h, rect, max } of this.windows()) {
+      if (rect.left >= zone.right || rect.right <= zone.left || rect.top >= zone.bottom || rect.bottom <= zone.top) continue;
+      // A maximized window hangs over the edge a little, and keeps its bottom where it is.
+      const edge = max ? Math.min(20, Math.max(0, zone.workTop - rect.top)) : 0;
+      const top = zone.bottom - edge;
+      const now = { ...rect, top, bottom: max ? rect.bottom : rect.bottom + top - rect.top };
+      this.place(h, now);
+      this.moved.push({ h, rect, now, max });
     }
-  }
-
-  async restore() {
-    this.setStrip(false);
-    await sleep(SETTLE_MS);
-    this.putBack();
   }
 
   // Leaves alone any window the user has moved since.
   putBack() {
-    for (const { h, rect, now } of this.moved) {
+    for (const { h, rect, now, max } of this.moved) {
       const at = this.rect(h);
-      if (at && !this.minimized(h) && !this.maximized(h) && at.left === now.left && at.top === now.top) this.place(h, rect);
+      if (at && !this.minimized(h) && Boolean(this.maximized(h)) === max && at.left === now.left && at.top === now.top) this.place(h, rect);
     }
     this.moved = [];
   }

@@ -10,13 +10,17 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+};
+use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, RECT};
 
-const WIDTH: f64 = 680.0;
-const HEIGHT: f64 = 400.0;
-const STRIP: f64 = 44.0; // height kept clear for the island
-const PANEL: (f64, f64) = (620.0, 346.0); // the open panel in style.css, with a small gap below
-/// Time Windows needs to rearrange after the strip changes.
+const WIDTH: f64 = 500.0;
+const HEIGHT: f64 = 300.0;
+const STRIP: f64 = 40.0; // height kept clear for the island
+const PANEL: (f64, f64) = (460.0, 246.0); // the open panel in style.css, with a small gap below
+/// Time other apps need to finish moving.
 const SETTLE: Duration = Duration::from_millis(250);
 const NOTE_CHARS: usize = 200_000;
 /// Many apps copy in two steps. Reading between them blocks the second step and
@@ -53,7 +57,6 @@ struct Island {
     hidden_by_user: bool,
     hidden_by_fullscreen: bool,
     previous_window: usize,
-    panel_open: bool,
     events: Sender<Event>,
 }
 
@@ -95,7 +98,6 @@ impl Island {
             hidden_by_user: false,
             hidden_by_fullscreen: false,
             previous_window: 0,
-            panel_open: false,
             events,
         }
     }
@@ -124,8 +126,7 @@ impl Island {
 
     fn layout(&mut self, window: HWND) {
         if self.saved.keep_clear && !self.hidden_by_user {
-            let height = if self.panel_open { PANEL.1 } else { STRIP };
-            let height = (height * win::scale(window)).round() as i32;
+            let height = (STRIP * win::scale(window)).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
             self.strip.release(window);
@@ -236,7 +237,8 @@ fn set_move_aside(island: Shared, on: bool) {
 }
 
 #[tauri::command]
-fn panel_open(island: Shared, open: bool) {
+fn panel_open(window: WebviewWindow, island: Shared, open: bool) {
+    use_little_memory(&window, !open);
     let island = lock(&island);
     let _ = island.events.send(Event::Panel(open && island.saved.move_aside));
 }
@@ -348,6 +350,19 @@ fn drag_end(island: Shared) {
     island.save();
 }
 
+/// Asks the web engine to give back memory while the island is closed.
+fn use_little_memory(window: &WebviewWindow, little: bool) {
+    #[cfg(feature = "trial")]
+    if std::env::var_os("ISLAND_NOLOW").is_some() {
+        return;
+    }
+    let _ = window.with_webview(move |webview| {
+        let level = if little { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        // Older engines do not have this; then nothing changes.
+        let _ = unsafe { webview.controller().CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_19>()).and_then(|w| w.SetMemoryUsageTargetLevel(level)) };
+    });
+}
+
 // ---------- News from Windows ----------
 
 fn on_event(app: &AppHandle, event: Event) {
@@ -382,10 +397,6 @@ fn on_event(app: &AppHandle, event: Event) {
         }
         Event::ShellRestarted => {
             island.strip.forget();
-            island.layout(hwnd);
-        }
-        Event::Strip(open) => {
-            island.panel_open = open;
             island.layout(hwnd);
         }
         Event::Panel(_) => {} // handled by `watch`
@@ -443,18 +454,14 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         next = Instant::now() + tick;
         if settled_at.is_some_and(|at| at <= Instant::now()) {
             settled_at = None;
+        }
+        if settled_at.is_none() && done != wanted {
+            done = wanted;
             if done {
                 aside.push(panel_zone(hwnd));
             } else {
                 aside.put_back();
             }
-        }
-        if settled_at.is_none() && done != wanted {
-            done = wanted;
-            if done {
-                aside.remember();
-            }
-            send(Event::Strip(done));
             settled_at = Some(Instant::now() + SETTLE);
         }
         let Some(b) = win::bounds(hwnd) else { continue };
@@ -501,6 +508,15 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking";
+
+fn trial() -> String {
+    #[cfg(feature = "trial")]
+    return std::env::var("ISLAND_ARGS").map(|a| format!(" {a}")).unwrap_or_default();
+    #[cfg(not(feature = "trial"))]
+    String::new()
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let (sender, events) = channel();
     let folder = app.path().app_data_dir()?;
@@ -528,9 +544,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .initialization_script(include_str!("bridge.js"))
         // The island never needs the internet, so no address can be looked up.
         // The first option is what Tauri normally passes.
-        .additional_browser_args(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking",
-        )
+        .additional_browser_args(&(BROWSER.to_owned() + &trial()))
         .on_navigation(|url| url.host_str() == Some("tauri.localhost"))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;

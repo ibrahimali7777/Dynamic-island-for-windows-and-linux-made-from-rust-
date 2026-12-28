@@ -10,7 +10,7 @@ jobs:
     container: fedora:43
     timeout-minutes: 25
     steps:
-      - run: dnf install -y -q git cargo rust gcc nodejs-npm webkit2gtk4.1-devel gtk3-devel librsvg2-devel openssl-devel rpm-build
+      - run: dnf install -y -q git cargo rust gcc nodejs-npm webkit2gtk4.1-devel gtk3-devel librsvg2-devel openssl-devel libayatana-appindicator-gtk3-devel rpm-build
       - uses: actions/checkout@v4
       - run: cargo test --locked --lib
         working-directory: rust

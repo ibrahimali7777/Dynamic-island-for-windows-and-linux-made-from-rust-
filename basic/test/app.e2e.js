@@ -38,7 +38,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await app.evaluate(({ screen, BrowserWindow }) => {
     screen.getCursorScreenPoint = () => {
       const b = BrowserWindow.getAllWindows()[0].getBounds();
-      return { x: b.x + (global.cursor || [0, 390])[0] + (global.cursorShift || 0), y: b.y + (global.cursor || [0, 390])[1] };
+      return { x: b.x + (global.cursor || [0, 290])[0] + (global.cursorShift || 0), y: b.y + (global.cursor || [0, 290])[1] };
     };
   });
 
@@ -54,7 +54,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   }
   await shot('2-copied'); await state('idle');
 
-  await page.mouse.move(340, 25); await state('open');
+  await page.mouse.move(250, 20); await state('open');
   await shot('3-home');
   await page.click('nav [data-tab=clipboard]');
   // Text copied before the app started may be listed too, so look at the newest four.
@@ -70,9 +70,9 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await page.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
   await page.click('#list .text'); await state('message');
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Meeting is at 5 pm tomorrow');
-  await page.mouse.move(340, 390); await state('idle');
+  await page.mouse.move(250, 290); await state('idle');
 
-  await page.mouse.move(340, 25); await state('open');
+  await page.mouse.move(250, 20); await state('open');
   await page.fill('#search', '');
   at('pause and private copies');
   await page.click('[data-tab=settings]'); await shot('5-settings');
@@ -100,38 +100,38 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await page.getByText('basic', { exact: true }).waitFor(); await shot('6-folders');
   await page.click('#folder-list li:nth-child(1) .open-folder'); await state('idle');
   assert.ok(await app.evaluate(() => global.opened === process.cwd()));
-  await page.mouse.move(340, 390); await page.waitForTimeout(300);
-  await page.mouse.move(340, 25); await state('open');
+  await page.mouse.move(250, 290); await page.waitForTimeout(300);
+  await page.mouse.move(250, 20); await state('open');
   await page.click('nav [data-tab=overview]');
   await page.click('[data-tab=note]'); await page.fill('#note-text', 'Call the client'); await page.waitForTimeout(600); await shot('7-note');
   await page.click('[data-tab=timer]'); await shot('8-timer');
-  await page.click('#timer-go'); await page.mouse.move(340, 390); await state('live'); await shot('9-live');
+  await page.click('#timer-go'); await page.mouse.move(250, 290); await state('live'); await shot('9-live');
   await copy('split'); await page.waitForSelector('#bubble.split'); await shot('9-split');
 
   at('dragging');
   // Slide the island to the right, and check it stops at the screen edge.
   const left = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().x);
   const drag = async (by) => {
-    await page.mouse.move(340, 25); await state('open');
+    await page.mouse.move(250, 20); await state('open');
     const from = await left();
     await page.mouse.down();
     await app.evaluate((_e, n) => { global.cursorShift = n; }, by);
-    await page.mouse.move(345, 25);
+    await page.mouse.move(255, 20);
     // Let go only once the app has caught up; it may be busy moving windows.
-    for (let i = 0; i < 40 && (await left()) === from; i++) { await page.mouse.move(345 + (i % 2), 25); await page.waitForTimeout(50); }
+    for (let i = 0; i < 40 && (await left()) === from; i++) { await page.mouse.move(255 + (i % 2), 20); await page.waitForTimeout(50); }
     await page.waitForTimeout(150);
     await page.mouse.up();
     await app.evaluate(() => { global.cursorShift = 0; });
   };
   const before = await left();
   const screenWidth = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds.width);
-  assert.equal(before, (screenWidth - 680) / 2, 'starts in the centre');
+  assert.equal(before, (screenWidth - 500) / 2, 'starts in the centre');
   // On Windows the computer's real mouse interrupts a simulated drag, so drag.ps1
   // tests it there with real mouse input instead.
   if (process.platform !== 'win32') {
     await drag(5000);
-    await page.mouse.move(340, 390); await state('live');
-    assert.equal(await left(), screenWidth - 680);
+    await page.mouse.move(250, 290); await state('live');
+    assert.equal(await left(), screenWidth - 500);
   }
 
   at('timer end');
@@ -157,7 +157,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await app.evaluate(({ screen, BrowserWindow }) => {
     screen.getCursorScreenPoint = () => {
       const b = BrowserWindow.getAllWindows()[0].getBounds();
-      return { x: b.x + 340, y: b.y + 25 };
+      return { x: b.x + 250, y: b.y + 25 };
     };
   });
   await state('open');
