@@ -12,7 +12,7 @@ use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectDat
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE};
 use windows::Win32::UI::Shell::*;
@@ -261,7 +261,7 @@ pub fn set_foreground(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
 }
 
-/// Ordinary app windows that are neither minimized nor maximized.
+/// Other apps' ordinary windows that are neither minimized nor maximized.
 fn ordinary_windows() -> Vec<(HWND, RECT)> {
     let mut found = vec![];
     unsafe {
@@ -272,7 +272,10 @@ fn ordinary_windows() -> Vec<(HWND, RECT)> {
             let style = WINDOW_STYLE(GetWindowLongW(h, GWL_STYLE) as u32);
             let ex_style = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
             let framed = style.0 & (WS_CAPTION | WS_THICKFRAME).0 != 0;
-            if !movable(h) || !framed || ex_style.contains(WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER).is_ok() {
+            let mut owner = 0;
+            GetWindowThreadProcessId(h, Some(&mut owner));
+            // Without this the island would push itself away.
+            if owner == GetCurrentProcessId() || !movable(h) || !framed || ex_style.contains(WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER).is_ok() {
                 continue;
             }
             let mut cloaked = 0u32;

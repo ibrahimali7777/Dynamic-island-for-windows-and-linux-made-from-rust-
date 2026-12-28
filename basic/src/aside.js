@@ -33,6 +33,7 @@ class Aside {
     this.maximized = user.func('int32_t __stdcall IsZoomed(intptr_t h)');
     this.style = user.func('int32_t __stdcall GetWindowLongW(intptr_t h, int32_t index)');
     this.getRect = user.func('int32_t __stdcall GetWindowRect(intptr_t h, _Out_ ASIDE_RECT *r)');
+    this.processOf = user.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t h, _Out_ uint32_t *pid)');
     this.setPos = user.func('int32_t __stdcall SetWindowPos(intptr_t h, intptr_t after, int32_t x, int32_t y, int32_t w, int32_t hgt, uint32_t flags)');
     this.attribute = koffi.load('dwmapi.dll').func('int32_t __stdcall DwmGetWindowAttribute(intptr_t h, uint32_t name, _Out_ uint32_t *value, uint32_t size)');
   }
@@ -42,13 +43,16 @@ class Aside {
     return this.getRect(h, r) ? r : null;
   }
 
-  // Ordinary app windows that are neither minimized nor maximized.
+  // Other apps' ordinary windows that are neither minimized nor maximized.
   windows() {
     const found = [];
     let h = this.top(0);
     for (let i = 0; Number(h) && i < 5000; i++, h = this.next(h, GW_HWNDNEXT)) {
       if (!this.visible(h) || this.minimized(h) || this.maximized(h) || Number(this.next(h, GW_OWNER))) continue;
       if (!(this.style(h, GWL_STYLE) & WS_FRAME) || this.style(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) continue;
+      const pid = [0];
+      this.processOf(h, pid);
+      if (pid[0] === process.pid) continue; // the island must not push itself away
       const cloaked = [0];
       this.attribute(h, DWMWA_CLOAKED, cloaked, 4);
       const rect = cloaked[0] ? null : this.rect(h);
