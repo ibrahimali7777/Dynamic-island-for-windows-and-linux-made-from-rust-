@@ -72,7 +72,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   // Hiding it at the top leaves a small notch, which opens it.
   const switchHiding = async () => {
     await page.click('nav [data-tab=settings]'); await page.waitForTimeout(300);
-    await page.click('#auto-hide'); await page.click('nav [data-tab=overview]');
+    await page.click('#auto-hide'); // a used switch must not keep it open
     await page.mouse.move(250, 290); await state('idle');
   };
   await page.mouse.move(250, 20); await state('open');

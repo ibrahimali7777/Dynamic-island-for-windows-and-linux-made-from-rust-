@@ -46,7 +46,7 @@ function flash(text, ms = 1400) {
   messageTimer = setTimeout(() => { message = ''; render(); }, ms);
 }
 
-const isTyping = () => document.hasFocus() && document.activeElement?.matches('input, textarea');
+const isTyping = () => document.hasFocus() && document.activeElement?.matches('input:not([type="checkbox"]), textarea');
 
 function leave() {
   clearTimeout(hoverTimer);
