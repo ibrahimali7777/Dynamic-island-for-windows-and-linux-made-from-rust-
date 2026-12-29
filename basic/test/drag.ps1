@@ -10,14 +10,31 @@ public static class D {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out DR r);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+  static IntPtr dc = GetDC(IntPtr.Zero);
+  public static uint Colour(int x, int y) { return GetPixel(dc, x, y); }
   public static int Middle(IntPtr h) { DR r; GetWindowRect(h, out r); return (r.L + r.Rt) / 2; }
 }
 '@
 Start-Process (Resolve-Path $Setup) -ArgumentList '/S' -Wait
 [D]::SetCursorPos(5, 700) | Out-Null
+$t = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process (Join-Path $env:LOCALAPPDATA $Exe) -PassThru
-Start-Sleep 12
+Start-Sleep 3
 $h = [D]::FindWindow([NullString]::Value, 'Dynamic Island')
+# The very first start after installing takes long. It has started once pointing opens the panel.
+$mid = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
+$empty = [D]::Colour($mid, 218)
+[D]::SetCursorPos($mid, 22) | Out-Null
+while ([D]::Colour($mid, 218) -eq $empty) {
+  if ($t.Elapsed.TotalSeconds -gt 60) { throw 'It did not open within a minute' }
+  Start-Sleep -Milliseconds 50
+}
+Write-Host "INFO  first start: ready after $([math]::Round($t.Elapsed.TotalSeconds, 1)) s"
+[D]::SetCursorPos(5, 700) | Out-Null
+# Longer than it waits before it gives its memory back, so the first drag has to wake it.
+Start-Sleep 20
 $bad = 0
 foreach ($i in 1..$Times) {
   $from = [D]::Middle($h)
