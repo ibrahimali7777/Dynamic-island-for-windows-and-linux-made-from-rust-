@@ -66,16 +66,16 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 |---|---|---|
 | Installer | 116 MB | **1.6 MB** |
 | Installed | 361 MB | **4.8 MB** |
-| Pill appears | 0.40 s | **0.08 s** |
-| Ready to use | **0.55 s** | 0.78 s |
-| Ready to use, very first start | **1.2 s** | 7.8 s |
-| "Copied" shows after a copy | 0.23 s | **0.14 s** |
-| Searching 100 long items | 0.59 ms | **0.10 ms** |
-| Memory soon after starting, High-end | 74 MB | **49 MB** |
-| Memory half a minute after use, Low-end | 69 MB | **22 MB** |
-| Processor at rest (one core) | **0.9%** | 1.3% |
+| Pill appears | 0.35 s | **0.09 s** |
+| Ready to use | **0.49 s** | 0.64 s |
+| Ready to use, very first start | **2.6 s** | 6.8 s |
+| "Copied" shows after a copy | 0.24 s | **0.13 s** |
+| Searching 100 long items | 0.50 ms | **0.08 ms** |
+| Memory while closed, soon after starting, High-end | **10.5 MB** | 11.6 MB |
+| Memory while closed, half a minute after use, Low-end | 34 MB | **20 MB** |
+| Processor at rest (one core) | **0.9%** | 1.2% |
 
-The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
+The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. Memory is what the app holds in RAM while the island is closed: it hands back what it does not need, and uses more while it is open. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 
 ## Good to know
 
