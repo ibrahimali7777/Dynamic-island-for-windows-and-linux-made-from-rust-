@@ -1,5 +1,5 @@
-// Liquid glass. Takes a picture of the desktop behind the island and draws it as
-// clear glass would show it: hardly blurred, not too bright, and bent at the edge.
+// Liquid glass. Takes a picture of what is behind the island and draws it as clear
+// glass would show it: hardly blurred, not too bright, and bent at the edge.
 // It is drawn once, not on every frame, and in short turns, so nothing has to wait for it.
 const Glass = (() => {
   const CORNER = 2.38; // the same corner as superellipse(1.25) in style.css
@@ -10,6 +10,21 @@ const Glass = (() => {
   // The glass is clear, but white text on it has to stay easy to read. So only what is
   // bright behind it gets darker, and the rest keeps its colours.
   const DIM = Float32Array.from({ length: 256 }, (_, light) => 0.94 / Math.cbrt(1 + (light / BRIGHTEST) ** 3));
+
+  const LIFT = 20; // over something dark, the glass itself is still a little bright
+
+  // Text behind the glass would make the text on it hard to read, so the more small
+  // details there are behind it, the softer it gets. A calm wallpaper stays clear.
+  function softness(bytes, w, h, scale) {
+    const step = Math.max(1, Math.round(scale)) * 4;
+    let sum = 0;
+    let count = 0;
+    for (let y = 0; y < h; y += 3) {
+      const row = y * w * 4;
+      for (let x = 0; x + step < w * 4; x += 12) { sum += Math.abs(bytes[row + x + 1] - bytes[row + x + step + 1]); count++; }
+    }
+    return 1.6 + 5.4 * smooth(1.5, 5, sum / count);
+  }
 
   // Lets everything else go first whenever a few milliseconds have passed.
   let started = 0;
@@ -46,7 +61,8 @@ const Glass = (() => {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const [w, h] = new Uint32Array(bytes.slice(0, 8).buffer);
     if (!w || !h || bytes.length !== 8 + w * h * 4) return null;
-    const pixels = await blur(bytes.subarray(8), w, h, Math.max(1, Math.round(1.6 * scale)));
+    const picture = bytes.subarray(8);
+    const pixels = await blur(picture, w, h, Math.max(1, Math.round(softness(picture, w, h, scale) * scale)));
     return { w, h, pixels, scale };
   }
 
@@ -87,14 +103,68 @@ const Glass = (() => {
       return (upper * (1 - fy) + lower * fy) / 256;
     };
 
-    const paint = (at, blue, green, red, shine) => {
+    const paint = (out, at, blue, green, red, shine) => {
       const light = blue * 0.11 + green * 0.59 + red * 0.3;
       const dim = DIM[(light + Math.max(blue, green, red)) / 2 | 0];
-      out[at] = (light + (red - light) * VIVID) * dim + shine;
-      out[at + 1] = (light + (green - light) * VIVID) * dim + shine;
-      out[at + 2] = (light + (blue - light) * VIVID) * dim + shine;
+      const more = shine + LIFT * (1 - light / 255) ** 4;
+      out[at] = (light + (red - light) * VIVID) * dim + more;
+      out[at + 1] = (light + (green - light) * VIVID) * dim + more;
+      out[at + 2] = (light + (blue - light) * VIVID) * dim + more;
     };
 
+    // One spot near the edge. Puts its colour in `spot` and returns how much of it is glass.
+    const spot = new Float32Array(3);
+    const edge = (x, y, px, py, qx, qy, soft) => {
+      // How deep inside the shape this is, and which way the nearest edge faces.
+      let depth;
+      let nx = 0;
+      let ny = 0;
+      if (qx > 0 && qy > 0) {
+        depth = radius - (qx ** CORNER + qy ** CORNER) ** (1 / CORNER);
+        nx = qx ** (CORNER - 1);
+        ny = qy ** (CORNER - 1);
+        const length = Math.hypot(nx, ny);
+        nx /= length;
+        ny /= length;
+      } else if (qx > qy) { depth = radius - qx; nx = 1; } else { depth = radius - qy; ny = 1; }
+      const cover = Math.min(1, Math.max(0, depth * soft + 0.5));
+      if (!cover) return 0;
+      depth = Math.max(0, depth);
+      const upright = ny;
+      if (px < 0) nx = -nx;
+      if (py < 0) ny = -ny;
+
+      // A lens that bends most at its rim.
+      const bend = (Math.exp(-depth / 5) * 51.6 + Math.max(0, 4 - depth) * 3) * power;
+      let bx = -nx * bend;
+      let by = -ny * bend;
+      // The rim itself looks at the middle of the glass, so what it shows runs on around the corners.
+      const toX = Math.min(spineW, Math.max(-spineW, px)) - px;
+      const toY = Math.min(spineH, Math.max(-spineH, py)) - py;
+      const length = Math.hypot(toX, toY);
+      if (length > 0.5) {
+        const far = reach >= radius ? Math.min(1.4, Math.max(1, (length + depth) / reach)) : 1;
+        const aimX = (toX / length) * far;
+        const aimY = (toY / length) * far;
+        const near = Math.exp((-depth * depth) / 98);
+        const line = 1 - smooth(1.2, 3.4, depth);
+        bx = mix(mix(bx, aimX * bend, near), aimX * reach, line);
+        by = mix(mix(by, aimY * bend, near), aimY * reach, line);
+      }
+
+      // Light: a bright lip at the top and bottom, a thin line all around, and a soft glow.
+      const lip = fade((depth - 0.35 + 2.5 * (1 - upright)) / 0.7);
+      const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
+      const shine = (0.6 * lip + 0.3 * fade((depth - 0.7) / 0.35) + 0.1 * glow) * 255;
+      // Colours bend by slightly different amounts.
+      const blue = sample(x + left + bx * 0.92 * scale, y + down + by * 0.92 * scale, 0);
+      const green = sample(x + left + bx * scale, y + down + by * scale, 1);
+      const red = sample(x + left + bx * 1.08 * scale, y + down + by * 1.08 * scale, 2);
+      paint(spot, 0, blue, green, red, shine);
+      return cover;
+    };
+
+    const sums = new Float32Array(3);
     for (let y = 0; y < h; y++) {
       if (y % 4 === 0) await pause();
       const py = (y + 0.5) / scale - halfH;
@@ -107,64 +177,37 @@ const Glass = (() => {
         // Further in nothing bends: the picture behind, a little darker.
         if (radius - qx > CALM && radius - qy > CALM) {
           const i = (Math.min(sh - 1, y + down) * sw + Math.min(sw - 1, Math.max(0, x + left))) * 4;
-          paint(at, pixels[i] / 256, pixels[i + 1] / 256, pixels[i + 2] / 256, 0);
+          paint(out, at, pixels[i] / 256, pixels[i + 1] / 256, pixels[i + 2] / 256, 0);
           out[at + 3] = 255;
           continue;
         }
 
-        // How deep inside the shape this is, and which way the nearest edge faces.
-        let depth;
-        let nx = 0;
-        let ny = 0;
-        if (qx > 0 && qy > 0) {
-          depth = radius - (qx ** CORNER + qy ** CORNER) ** (1 / CORNER);
-          nx = qx ** (CORNER - 1);
-          ny = qy ** (CORNER - 1);
-          const length = Math.hypot(nx, ny);
-          nx /= length;
-          ny /= length;
-        } else if (qx > qy) { depth = radius - qx; nx = 1; } else { depth = radius - qy; ny = 1; }
-        const cover = Math.min(1, Math.max(0, depth * scale + 0.5));
-        if (!cover) continue; // outside the shape
-        depth = Math.max(0, depth);
-        const upright = ny;
-        if (px < 0) nx = -nx;
-        if (py < 0) ny = -ny;
-
-        // A lens that bends most at its rim.
-        const bend = (Math.exp(-depth / 5) * 51.6 + Math.max(0, 4 - depth) * 3) * power;
-        let bx = -nx * bend;
-        let by = -ny * bend;
-        // The rim itself looks at the middle of the glass, so what it shows runs on around the corners.
-        const toX = Math.min(spineW, Math.max(-spineW, px)) - px;
-        const toY = Math.min(spineH, Math.max(-spineH, py)) - py;
-        const length = Math.hypot(toX, toY);
-        if (length > 0.5) {
-          const far = reach >= radius ? Math.min(1.4, Math.max(1, (length + depth) / reach)) : 1;
-          const aimX = (toX / length) * far;
-          const aimY = (toY / length) * far;
-          const near = Math.exp((-depth * depth) / 98);
-          const line = 1 - smooth(1.2, 3.4, depth);
-          bx = mix(mix(bx, aimX * bend, near), aimX * reach, line);
-          by = mix(mix(by, aimY * bend, near), aimY * reach, line);
+        // The line along the edge is thinner than a pixel, so each pixel there is the
+        // mix of nine spots. Otherwise the round corners would show small steps.
+        const deep = qx > 0 && qy > 0 ? radius - (qx ** CORNER + qy ** CORNER) ** (1 / CORNER) : radius - Math.max(qx, qy);
+        if (deep < -2) continue; // outside the shape
+        const n = deep < 4 ? 3 : 1;
+        let glass = 0;
+        sums.fill(0);
+        for (let k = 0; k < n * n; k++) {
+          const dx = ((k % n) + 0.5) / n - 0.5;
+          const dy = ((k / n | 0) + 0.5) / n - 0.5;
+          const sx = px + dx / scale;
+          const sy = py + dy / scale;
+          const cover = edge(x + dx, y + dy, sx, sy, Math.abs(sx) - halfW + radius, Math.abs(sy) - halfH + radius, scale * n);
+          glass += cover;
+          for (let c = 0; c < 3; c++) sums[c] += Math.min(255, spot[c]) * cover;
         }
-
-        // Light: a bright lip at the top and bottom, a thin line all around, and a soft glow.
-        const lip = fade((depth - 0.35 + 2.5 * (1 - upright)) / 0.7);
-        const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
-        const shine = (0.6 * lip + 0.24 * fade((depth - 0.6) / 0.35) + 0.1 * glow) * 255;
-        // Colours bend by slightly different amounts.
-        const blue = sample(x + left + bx * 0.92 * scale, y + down + by * 0.92 * scale, 0);
-        const green = sample(x + left + bx * scale, y + down + by * scale, 1);
-        const red = sample(x + left + bx * 1.08 * scale, y + down + by * 1.08 * scale, 2);
-        paint(at, blue, green, red, shine);
-        out[at + 3] = cover * 255;
+        if (!glass) continue;
+        for (let c = 0; c < 3; c++) out[at + c] = sums[c] / glass;
+        out[at + 3] = (glass / (n * n)) * 255;
       }
     }
     canvas.width = w;
     canvas.height = h;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    // Exactly one of its pixels per pixel of the screen, or everything would look soft.
+    canvas.style.width = `${w / scale}px`;
+    canvas.style.height = `${h / scale}px`;
     canvas.getContext('2d').putImageData(image, 0, 0);
   }
 

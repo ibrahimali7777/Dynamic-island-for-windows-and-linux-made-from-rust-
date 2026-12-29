@@ -10,7 +10,7 @@ const { Aside } = require('./aside');
 const { Usage } = require('./usage');
 const { media } = require('./media');
 const { Chat } = require('./chat');
-const { desktopPicture } = require('./desktop');
+const { pictureBehind } = require('./desktop');
 const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
@@ -260,7 +260,7 @@ function handleMessages() {
   handle('glass', () => {
     const { scaleFactor } = screen.getPrimaryDisplay();
     const b = win.getBounds();
-    return desktopPicture({
+    return pictureBehind(Number(win.getNativeWindowHandle().readBigUInt64LE()), {
       left: Math.round(b.x * scaleFactor), top: Math.round(b.y * scaleFactor),
       width: Math.round(b.width * scaleFactor), height: Math.round(b.height * scaleFactor),
     });

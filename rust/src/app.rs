@@ -285,7 +285,7 @@ fn set_hidden(window: WebviewWindow, island: Shared, on: bool) {
 /// needs a moment to draw it.
 #[tauri::command(async)]
 fn glass(window: WebviewWindow) -> tauri::ipc::Response {
-    let picture = hwnd(&window).and_then(win::bounds).and_then(win::desktop_picture);
+    let picture = hwnd(&window).and_then(|own| win::picture_behind(own, win::bounds(own)?));
     tauri::ipc::Response::new(picture.unwrap_or_default())
 }
 

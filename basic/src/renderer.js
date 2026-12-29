@@ -38,6 +38,8 @@ function setOpen(value) {
     // A fast PC waits longer, so that opening it again soon is as quick as possible.
     rest(document.documentElement.classList.contains('low') ? 5000 : 15_000);
   }
+  // Windows that moved aside are no longer behind the glass.
+  else if ($('move-aside').checked) setTimeout(() => { if (open) lookBehind(); }, 420);
   render();
 }
 
@@ -59,8 +61,15 @@ function leave() {
 function enter() {
   island.setInteractive(true);
   clearTimeout(hoverTimer);
-  // A short delay stops it opening when the mouse only passes by.
-  if (!open) hoverTimer = setTimeout(() => setOpen(true), 100);
+  if (open) return;
+  // A short delay stops it opening when the mouse only passes by. The glass uses it to
+  // look at what is behind right now.
+  const looked = $('move-aside').checked ? null : lookBehind(0, true);
+  hoverTimer = setTimeout(async () => {
+    const turn = hoverTimer;
+    if (looked) await Promise.race([looked, new Promise((go) => setTimeout(go, 90))]);
+    if (turn === hoverTimer && hovering && !dragging) setOpen(true);
+  }, 100);
 }
 
 let middle = 0;
@@ -119,17 +128,17 @@ function rest(after = 5000) {
 }
 
 // Redraws the glass when its picture of the desktop is older than `age`.
-async function lookBehind(age = 0) {
+async function lookBehind(age = 0, panelOnly = false) {
   const low = document.documentElement.classList.contains('low');
   if (low || looking || !island.glass || performance.now() - lookedAt < age) return;
   looking = true;
   try {
     const data = await island.glass();
     const behind = data && await Glass.read(data, window.devicePixelRatio);
-    lookedAt = performance.now();
+    lookedAt = panelOnly ? -Infinity : performance.now(); // the small shapes still need a new look
     if (!behind) { el.classList.remove('lens'); return; }
     const panel = $('panel');
-    for (const canvas of el.querySelectorAll('.glass')) {
+    for (const canvas of el.querySelectorAll(panelOnly ? '[data-for="open"] .glass' : '.glass')) {
       const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, 28];
       await Glass.draw(canvas, behind, ...pane, 5);
     }

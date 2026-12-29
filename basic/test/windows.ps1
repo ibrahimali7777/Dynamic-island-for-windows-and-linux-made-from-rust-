@@ -196,6 +196,23 @@ $high = Memory
 Start-Sleep 1
 Click ($mid - 57) ($before + 27)
 Shot 'windows-7-settings'
+# When windows stay where they are, the glass shows the window behind it.
+Click ($mid + 187) ($before + 168)
+[W]::SetCursorPos(5, 700) | Out-Null
+$green = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'GreenTest', "`$f.BackColor = 'LimeGreen'; `$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 400), 0, 800, 500")
+Start-Sleep 5
+[W]::SetCursorPos($mid, $before + 2) | Out-Null
+Start-Sleep 2
+Shot 'windows-7-glass'
+$c = Colour ($mid - 150) ($before + 233)
+Check 'the glass shows the window behind it' ((TopOf 'GreenTest') -lt 100 -and $c.G -gt $c.R + 30 -and $c.G -gt $c.B + 30) "colour $($c.R),$($c.G),$($c.B), window top at $(TopOf 'GreenTest')"
+Stop-Process -Id $green.Id
+[W]::SetCursorPos(5, 700) | Out-Null
+Start-Sleep 2
+[W]::SetCursorPos($mid, $before + 20) | Out-Null
+Start-Sleep 1
+Click ($mid - 57) ($before + 27)
+Click ($mid + 187) ($before + 168)
 # "Hide at the top until I point there" leaves the small notch, and gives the strip back.
 Click ($mid + 187) ($before + 203)
 [W]::SetCursorPos(5, 700) | Out-Null
