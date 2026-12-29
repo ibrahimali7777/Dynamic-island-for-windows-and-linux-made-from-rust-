@@ -131,7 +131,7 @@ Start-Sleep 1
 # Follow the normal window on its way down: many small steps look smooth.
 $h = [W]::FindWindow([NullString]::Value, 'FloatTest'); $steps = @(); $t = [Diagnostics.Stopwatch]::StartNew()
 while ($t.Elapsed.TotalSeconds -lt 1) { [W]::GetWindowRect($h, [ref]$r) | Out-Null; if ($steps[-1] -ne $r.T) { $steps += $r.T } }
-$opened = Until { (Light $mid 218) -lt 0.5 }
+$opened = Until { (Light $mid 218) -lt 0.54 }
 $aside = Until { (TopOf 'FloatTest') -ge 236 -and (TopOf 'MaxTest') -ge 236 }
 Start-Sleep -Milliseconds 700
 Shot 'windows-3-open'
@@ -153,7 +153,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 Check 'windows return to their places' ($floatTop -eq (TopOf 'FloatTest') -and $maxTop -eq (TopOf 'MaxTest')) "normal window at $(TopOf 'FloatTest'), maximized at $(TopOf 'MaxTest')"
 Stop-Process -Id $float.Id
 Start-Sleep 1
-Check 'moving away closes it' ((Light $mid 218) -gt 0.5) "brightness $(Light $mid 218)"
+Check 'moving away closes it' ((Light $mid 218) -gt 0.54) "brightness $(Light $mid 218)"
 
 $full = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'FullTest', '$f.FormBorderStyle = ''None''; $f.WindowState = ''Maximized''; $f.Add_Shown({ $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Activate() })')
 Start-Sleep 5
@@ -203,7 +203,7 @@ Start-Sleep 2
 Shot 'windows-8-notch'
 Check 'hides at the top as a small notch' ((Light ($mid + 20) ($before + 4)) -lt 0.1 -and (Light $mid ($before + 20)) -gt 0.5 -and [W]::Top() -eq $before) "brightness $(Light ($mid + 20) ($before + 4)) and below it $(Light $mid ($before + 20)), work area starts at $([W]::Top())"
 [W]::SetCursorPos($mid, $before + 3) | Out-Null
-$opened = Until { (Light $mid 218) -lt 0.5 }
+$opened = Until { (Light $mid 218) -lt 0.54 }
 Check 'pointing at the notch opens it' ($opened -ge 0) "after $opened s"
 Start-Sleep 1
 Click ($mid - 57) ($before + 27)

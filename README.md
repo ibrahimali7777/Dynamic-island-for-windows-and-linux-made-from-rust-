@@ -42,7 +42,6 @@ Both Windows files are on the [latest release](https://github.com/ibrahimali7777
 |---|---|---|
 | **Windows** (recommended) | `Dynamic-Island-Windows-Rust-Setup.exe` | 1.6 MB |
 | **Windows**, basic version | `Dynamic-Island-Windows-Basic-Setup.exe` | 116 MB |
-| **Fedora Linux** | Coming soon | |
 
 ### Windows
 
@@ -95,7 +94,6 @@ git clone https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux
 |---|---|---|
 | Basic | Node.js 22 | `cd basic`, `npm ci`, `npm start` |
 | Rust, Windows | Rust and Node.js | `cd rust`, `npx @tauri-apps/cli@2 build` |
-| Rust, Fedora | `sudo dnf install cargo nodejs-npm webkit2gtk4.1-devel gtk3-devel librsvg2-devel openssl-devel` | `cd rust`, `npx @tauri-apps/cli@2 build` |
 
 | Folder | What is inside |
 |---|---|
@@ -107,6 +105,6 @@ GitHub Actions builds both Windows files, tries them out on Windows, and scans t
 
 ## License
 
-[MIT](LICENSE). The Inter font is under the [SIL Open Font License](basic/src/fonts/OFL.txt).
+[MIT](LICENSE). The Inter font is under the [SIL Open Font License](basic/src/fonts/OFL.txt). The glass follows the open shader of [BubuOS](https://github.com/Hellomyfriend19/BubuOS), see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 This is an independent project. It is not made by or connected with Apple, Anthropic or OpenAI. Dynamic Island is a trademark of Apple Inc., Claude is a trademark of Anthropic, and Codex is a product of OpenAI.

@@ -7,7 +7,7 @@
 :root {
   --font: "SF Pro Text", "SF Pro", "SF Pro Display", "Island Inter", "Segoe UI", sans-serif;
   --text: #fff;
-  --muted: #ffffffb3;
+  --muted: #ffffffcc;
   --fill: #ffffff14;
   --fill-hover: #ffffff24;
   --accent: #ff9f0a;
@@ -15,7 +15,7 @@
   --accent-fill-hover: #533404;
   --ok: #32d74b;
   --glass: #16161cb8;
-  --card: #ffffff12;
+  --card: #ffffff17;
   --ai: #e0785a;
   --meter: #2f9bff;
   --quick: cubic-bezier(.3, 0, .1, 1);
@@ -122,8 +122,9 @@ body.live #handle circle { fill: var(--accent); stroke: none; }
 /* Glass: glass.js draws the desktop behind, bent at the edge, once per shape. */
 .glass { display: none; }
 .lens .glass { display: block; }
-.lens .skin { background: none; box-shadow: none; }
-.lens .skin[data-for="open"] { box-shadow: 0 8px 22px #00000052; }
+.lens .skin { background: none; }
+.lens .skin { box-shadow: 0 2px 8px #0000002e; }
+.lens .skin[data-for="open"] { box-shadow: 0 6px 20px #00000047; }
 .lens.dragging .skin { background: var(--glass); }
 .lens.dragging .glass { visibility: hidden; }
 
@@ -261,9 +262,9 @@ button:hover { background: var(--fill-hover); }
 .dock.moving > li { will-change: transform; }
 #folder-list.dock > * { transform-origin: 0 100%; }
 
-#battery { margin-left: auto; padding-right: 4px; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+#battery { margin-left: auto; padding-right: 9px; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 #battery.charging { color: var(--ok); }
-#clock { position: absolute; left: 50%; transform: translateX(-50%); font-weight: 600; font-variant-numeric: tabular-nums; }
+#clock { padding-right: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #chips { display: flex; gap: 4px; flex: none; }
 #chips button { padding: 3px 10px; background: none; color: var(--muted); }
 #chips [aria-selected="true"] { background: var(--fill-hover); color: var(--text); }
@@ -348,7 +349,7 @@ button:disabled { opacity: .6; cursor: default; }
 #ai-sessions .words > :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
 #ai-sessions .now { flex: none; text-align: right; font-size: 11px; color: var(--muted); }
 #ai-sessions .now > * { display: block; line-height: 1.4; }
-#ai-sessions .working .now span { color: #ffab91; font-weight: 600; }
+#ai-sessions .working .now span { color: #ffd0c0; font-weight: 600; }
 #ai-hours { display: flex; height: 18px; flex: none; border-bottom: 1px solid #ffffff26; }
 #ai-hours span { flex: 1; display: flex; align-items: end; padding: 0 1px; }
 #ai-hours i { width: 100%; border-radius: 2px 2px 0 0; background: var(--ai); }
