@@ -137,7 +137,7 @@ Start-Sleep -Milliseconds 700
 Shot 'windows-3-open'
 Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "within $($opened + 1) s"
 Check 'windows glide, not jump' ($steps.Count -ge 9) "places on the way: $($steps -join ' ')"
-$a = Colour ($mid - 150) ($before + 233); $b = Colour ($mid + 150) ($before + 233)
+$a = Colour ($mid - 150) ($before + 242); $b = Colour ($mid + 150) ($before + 242)
 Check 'the wallpaper shows through the glass' ($a.R -gt $a.B + 8 -and $b.B -gt $b.R + 8) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
 [W]::SetCursorPos($mid - 60, 69) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
@@ -204,7 +204,7 @@ Start-Sleep 5
 [W]::SetCursorPos($mid, $before + 2) | Out-Null
 Start-Sleep 2
 Shot 'windows-7-glass'
-$c = Colour ($mid - 150) ($before + 233)
+$c = Colour ($mid - 150) ($before + 242)
 Check 'the glass shows the window behind it' ((TopOf 'GreenTest') -lt 100 -and $c.G -gt $c.R + 30 -and $c.G -gt $c.B + 30) "colour $($c.R),$($c.G),$($c.B), window top at $(TopOf 'GreenTest')"
 Stop-Process -Id $green.Id
 [W]::SetCursorPos(5, 700) | Out-Null
@@ -228,7 +228,7 @@ Click ($mid + 187) ($before + 212)
 Check 'turning it off brings the pill back' ([W]::Top() -ge $before + 36) "work area starts at $([W]::Top())"
 Click ($mid + 100) ($before + 71)
 Shot 'windows-8-low-end'
-Check 'low-end mode is plain black' ((Light ($mid - 150) ($before + 233)) -lt 0.08) "brightness $(Light ($mid - 150) ($before + 233))"
+Check 'low-end mode is plain black' ((Light ($mid - 150) ($before + 242)) -lt 0.08) "brightness $(Light ($mid - 150) ($before + 242))"
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 10
 Write-Host "INFO  memory: high-end $high MB, low-end $(Memory) MB"
