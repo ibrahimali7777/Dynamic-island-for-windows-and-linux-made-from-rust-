@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { History } = require('./history');
 const store = require('./store');
 const { Strip } = require('./strip');
+const { rest } = require('./rest');
 const { Aside } = require('./aside');
 const { Usage } = require('./usage');
 const { media } = require('./media');
@@ -253,6 +254,7 @@ function handleMessages() {
   });
   handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });
   handle('startup', (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on), name: STARTUP }); });
+  listen('rest', rest);
   listen('hide', () => setClosed(true));
   listen('show', () => { if (closed) setClosed(false); });
   handle('glass', () => {

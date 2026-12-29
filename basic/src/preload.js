@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('island', {
   checkLimits: () => ipcRenderer.invoke('check-limits'),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   openClaude: () => ipcRenderer.send('open-claude'),
+  rest: () => ipcRenderer.send('rest'),
   panelOpen: (value) => ipcRenderer.send('panel-open', value),
   centre: () => ipcRenderer.invoke('centre'),
   folders: () => ipcRenderer.invoke('folders'),
