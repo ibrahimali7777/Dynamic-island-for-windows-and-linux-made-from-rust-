@@ -12,7 +12,7 @@ public static class S {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   static IntPtr dc = GetDC(IntPtr.Zero);
-  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 130 && (c >> 8 & 255) < 130 && (c >> 16 & 255) < 130; }
+  public static bool Dark(int x, int y) { uint c = GetPixel(dc, x, y); return (c & 255) < 165 && (c >> 8 & 255) < 165 && (c >> 16 & 255) < 165; }
 }
 '@
 $apps = @(
