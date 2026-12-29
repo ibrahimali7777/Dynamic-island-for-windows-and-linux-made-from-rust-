@@ -11,7 +11,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    ICoreWebView2Environment8, ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
 };
 use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, RECT};
@@ -481,6 +481,28 @@ fn drag_end(island: Shared) {
 fn rest(window: WebviewWindow) {
     use_little_memory(&window, false);
     use_little_memory(&window, true);
+    let _ = window.with_webview(|webview| {
+        let mut own = vec![std::process::id()];
+        // SAFETY: plain questions to the web engine, on the thread it belongs to.
+        // Older engines cannot answer; then only the app's own memory is given back.
+        let _ = unsafe { engine_processes(&webview, &mut own) };
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(600)); // the engine tidies up first
+            win::give_memory_back(&own);
+        });
+    });
+}
+
+unsafe fn engine_processes(webview: &tauri::webview::PlatformWebview, found: &mut Vec<u32>) -> windows::core::Result<()> {
+    let list = webview.environment().cast::<ICoreWebView2Environment8>()?.GetProcessInfos()?;
+    let mut count = 0;
+    list.Count(&mut count)?;
+    for i in 0..count {
+        let mut id = 0;
+        list.GetValueAtIndex(i)?.ProcessId(&mut id)?;
+        found.push(id as u32);
+    }
+    Ok(())
 }
 
 /// Asks the web engine to give back memory while the island is closed.
