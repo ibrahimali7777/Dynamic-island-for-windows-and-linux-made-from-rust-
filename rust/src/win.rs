@@ -330,6 +330,11 @@ pub fn cursor() -> POINT {
     p
 }
 
+/// True while a mouse button is held down; for some people the right one is the main one.
+pub fn pressed() -> bool {
+    [VK_LBUTTON, VK_RBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+}
+
 pub fn bounds(hwnd: HWND) -> Option<RECT> {
     let mut r = RECT::default();
     unsafe { IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut r).is_ok() }.then_some(r)

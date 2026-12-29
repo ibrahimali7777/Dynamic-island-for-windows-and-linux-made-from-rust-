@@ -613,6 +613,8 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let aside = app.state::<Aside>();
     let mut is_open = false;
     let mut cover_at = Instant::now();
+    let mut covered = false;
+    let mut catching = false; // the mouse is on the closed island, which takes its clicks
     let send = |event| {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || on_event(&handle, event));
@@ -642,12 +644,32 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             let px = |v: f64| (v * win::scale(hwnd)).round() as i32;
             let middle = (b.left + b.right) / 2;
             let area = RECT { left: middle - px(54.0), right: middle + px(54.0), top: b.top + px(14.0), bottom: b.top + px(37.0) };
-            let _ = window.emit("covered", (win::covers(area),));
+            covered = win::covers(area);
+            let _ = window.emit("covered", (covered,));
         }
         let p = win::cursor();
         let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
         if p.x >= b.left - NEAR && p.x < b.right + NEAR && p.y < b.bottom + NEAR {
             next = Instant::now() + near_tick;
+        }
+        // The page decides this too, but after a rest it needs a moment to wake up. A quick
+        // press would fall through to what is behind, so it is caught here at once.
+        if is_open {
+            catching = true; // until it is closed again
+        } else {
+            let hidden = covered || {
+                let state = app.state::<Mutex<Island>>();
+                let island = lock(&state);
+                island.closed || island.saved.auto_hide
+            };
+            let (half, height) = if hidden { (33.0, 12.0) } else { (52.0, 44.0) };
+            let px = |v: f64| (v * win::scale(hwnd)).round() as i32;
+            let on = (p.x - (b.left + b.right) / 2).abs() < px(half) && p.y >= b.top && p.y < b.top + px(height);
+            // Never let go in the middle of a drag.
+            if on != catching && (on || !win::pressed()) {
+                catching = on;
+                let _ = window.set_ignore_cursor_events(!on);
+            }
         }
         // The island can change under a mouse that is still, so repeat now and then.
         // While the panel is open the page only needs to know when the mouse has left it.
