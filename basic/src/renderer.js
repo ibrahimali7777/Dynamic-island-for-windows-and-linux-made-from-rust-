@@ -422,10 +422,11 @@ function sessionRow(s) {
 function meter(name, value, percentLeft, note) {
   const item = make('div', 'meter');
   const line = make('div', 'line');
-  line.append(make('span', '', name), make('b', '', value));
+  const words = make('span', '', name);
+  if (note) words.append(make('small', '', note));
+  line.append(words, make('b', '', value));
   item.append(line);
   if (percentLeft !== null) item.append(bar(percentLeft, percentLeft < 15 ? 'little' : ''));
-  if (note) item.append(make('small', '', note));
   return item;
 }
 
@@ -433,12 +434,51 @@ function limitMeter(l) {
   const name = l.minutes >= 1440 ? (l.minutes === 10080 ? 'Weekly' : `${Math.round(l.minutes / 1440)} days`) : 'Session';
   const wait = l.resets - Date.now() / 1000;
   const left = Math.round(100 - l.percent);
-  return meter(name, `${left}% left`, left, wait > 0 ? `↻ Resets in ${duration(wait)}` : 'Not used since the reset');
+  const item = meter(name, `${left}% left`, left, wait > 0 ? `↻ ${duration(wait)}` : '');
+  item.title = wait > 0 ? `Resets in ${duration(wait)}` : 'Not used since the reset';
+  return item;
 }
+
+// The little Claude Code figure, drawn as one strip of pictures that slides along in
+// steps, so nothing has to be drawn again while it moves.
+const BODY = ['..#########..', '..#########..', '..##o###o##..', '#############', '#############', '..#########..', '..#########..', '..#.#...#.#..', '..#.#...#.#..'];
+const row = (i, text) => (pose) => pose.map((line, n) => (n === i ? text : line));
+const lower = (pose) => ['.............', ...pose.slice(0, 8)]; // the knees bend
+const leftUp = (pose) => row(4, '..###########')(pose);
+const rightUp = (pose) => row(4, '###########..')(pose);
+const asleep = row(2, '..##-###-##..');
+const POSES = {
+  working: [BODY, leftUp(lower(BODY)), BODY, rightUp(lower(BODY))],
+  asleep: [asleep(BODY), lower(asleep(BODY))],
+  hello: [BODY, row(2, '..##o###o##.#')(row(3, '#############')(row(4, '###########..')(BODY)))],
+};
+function figure(place, name) {
+  if (place.dataset.pose === name) return;
+  place.dataset.pose = name;
+  const NS = 'http://www.w3.org/2000/svg';
+  const strip = document.createElementNS(NS, 'svg');
+  const poses = POSES[name];
+  strip.setAttribute('viewBox', `0 0 ${poses.length * 13} 9`);
+  strip.style.width = `${poses.length * 100}%`;
+  const part = (x, y, w, h, color) => {
+    const box = document.createElementNS(NS, 'rect');
+    for (const [key, value] of Object.entries({ x, y, width: w, height: h, fill: color })) box.setAttribute(key, value);
+    strip.append(box);
+  };
+  poses.forEach((pose, p) => pose.forEach((line, y) => {
+    for (const run of line.matchAll(/[^.]+/g)) part(p * 13 + run.index, y, run[0].length, 1.03, 'var(--skin)');
+    for (const eye of line.matchAll(/[o-]/g)) part(p * 13 + eye.index, eye[0] === 'o' ? y - 0.2 : y + 0.6, 1, eye[0] === 'o' ? 1.4 : 0.35, '#2a120b');
+  }));
+  place.replaceChildren(strip);
+}
+figure(document.querySelector('.hello'), 'hello');
+
+const hourText = (n, ago) => `${short(n)} tokens, ${ago ? `${ago} h ago` : 'this hour'}`;
 
 function showUsage() {
   const tool = tools.find((t) => t.name === toolNow) ?? tools[0];
   const isClaude = !tool || tool.name === 'Claude Code';
+  const busy = tool?.sessions.filter((s) => s.working).length ?? 0;
   $('ai-tools').replaceChildren(...(tools.length ? tools : [{ name: 'Claude Code' }]).map((t) => {
     const button = make('button', '', t.name);
     button.setAttribute('aria-pressed', !tool || t === tool);
@@ -446,19 +486,22 @@ function showUsage() {
     return button;
   }));
   $('limits').dataset.tool = isClaude ? 'claude' : 'codex';
+  $('stage').classList.toggle('busy', busy > 0);
+  figure($('stage').querySelector('.figure'), busy ? 'working' : 'asleep');
+  const status = busy ? `Working on ${many(busy, 'task')}` : 'Resting';
+  $('ai-now').textContent = status;
   const limits = tool?.limits ?? [];
-  const tokens = [meter('5 hours', short(tool?.five ?? 0), null), meter('7 days', short(tool?.week ?? 0), null)];
-  $('ai-limits').replaceChildren(...(limits.length ? limits.map(limitMeter) : [make('span', 'label', 'Tokens used'), ...tokens]));
+  const tokens = [meter('Last 5 hours', `${short(tool?.five ?? 0)} tokens`, null), meter('Last 7 days', `${short(tool?.week ?? 0)} tokens`, null)];
+  $('ai-limits').replaceChildren(...(limits.length ? limits.map(limitMeter) : tokens));
   $('check-limits').hidden = !isClaude || !chatReady;
-  $('check-limits').textContent = limits.length ? 'Check again' : 'Check my limits';
-  $('check-limits').title = 'Sends one tiny message with Claude Code on this PC';
+  limitsButton(limits.length > 0);
   $('ai-count').textContent = tool ? `${tool.sessions.length} today` : '';
   $('ai-empty').hidden = Boolean(tool?.sessions.length);
   $('ai-empty').textContent = tool ? 'No sessions in the last 24 hours.' : 'Use Claude Code or Codex on this PC and its sessions appear here.';
   $('ai-sessions').replaceChildren(...(tool?.sessions ?? []).map(sessionRow));
   const hours = tool?.hours ?? [];
   const most = Math.max(1, ...hours);
-  $('ai-hours').hidden = $('ai-hours-label').hidden = !hours.length;
+  $('ai-hours').hidden = !hours.length;
   $('ai-hours').setAttribute('aria-label', `Tokens in each of the last 24 hours. Now: ${short(hours.at(-1) ?? 0)}. Most in one hour: ${short(most)}.`);
   $('ai-hours').replaceChildren(...hours.map((n, i) => {
     const column = make('span', '');
@@ -466,10 +509,20 @@ function showUsage() {
     fill.style.height = `${n ? Math.max(14, (n / most) * 100) : 7}%`;
     column.append(fill);
     const ago = 23 - i;
-    column.addEventListener('pointerenter', () => { $('ai-hour').textContent = `${short(n)} tokens, ${ago ? `${ago} h ago` : 'this hour'}`; });
-    column.addEventListener('pointerleave', () => { $('ai-hour').textContent = ''; });
+    column.addEventListener('pointerenter', () => { $('ai-now').textContent = hourText(n, ago); });
+    column.addEventListener('pointerleave', () => { $('ai-now').textContent = status; });
     return column;
   }));
+}
+
+// Once the limits are known, there is only room for a small round button.
+function limitsButton(again) {
+  const button = $('check-limits');
+  const text = again ? 'Check again' : 'Check my limits';
+  button.classList.toggle('again', again);
+  button.textContent = again ? '↻' : text;
+  button.ariaLabel = text;
+  button.title = `${text}. Sends one tiny message with Claude Code on this PC`;
 }
 
 // The logs are only read while this page is on screen.
@@ -490,7 +543,7 @@ async function readUsage() {
 }
 $('check-limits').addEventListener('click', async () => {
   $('check-limits').disabled = true;
-  $('check-limits').textContent = 'Checking…';
+  if (!$('check-limits').classList.contains('again')) $('check-limits').textContent = 'Checking…';
   const problem = await island.checkLimits();
   $('check-limits').disabled = false;
   if (problem) flash(problem, 3000);
@@ -644,6 +697,7 @@ function renderTimer() {
   const action = timer.running ? 'Pause' : timer.left < timer.total ? 'Resume' : 'Start';
   $('timer-go').textContent = action;
   $('focus-go').textContent = action;
+  $('timer-bar').firstChild.style.transform = `scaleX(${timer.left / timer.total})`;
   for (const ring of document.querySelectorAll('.progress')) {
     ring.style.strokeDashoffset = 100 - (timer.left / timer.total) * 100;
   }

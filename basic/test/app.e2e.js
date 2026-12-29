@@ -154,11 +154,14 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   await page.click('[data-tab=ai]');
   await page.getByText('<b>Add checkout</b>').waitFor();
   await page.locator('#ai-limits').getByText('128.4 k').first().waitFor();
+  const fits = () => page.evaluate(() => { const box = document.getElementById('ai-limits'); return box.scrollHeight <= box.clientHeight; });
+  assert.ok(await fits(), 'both token rows are visible');
+  await page.waitForSelector('#stage .figure[data-pose] svg');
   await shot('10-claude');
   if (process.platform !== 'win32') { // the stand-in is a script, which Windows cannot start directly
     await page.click('#check-limits');
     await page.locator('#ai-limits').getByText('84% left').waitFor();
-    await page.locator('#ai-limits').getByText('71% left').waitFor(); await shot('11-limits');
+    await page.locator('#ai-limits').getByText('71% left').waitFor(); assert.ok(await fits(), 'both limits are visible'); await shot('11-limits');
     at('chat');
     await page.click('nav [data-tab=chat]');
     await page.fill('#chat-text', 'hello'); await page.keyboard.press('Enter');

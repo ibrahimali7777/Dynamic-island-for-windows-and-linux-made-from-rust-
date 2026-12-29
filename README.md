@@ -13,9 +13,9 @@
 ## Features
 
 - **Clipboard history.** Everything you copy as text is kept. Search it, pin it, or click to copy it again.
-- **AI usage.** See what each Claude Code and Codex session is doing, and how much of your session and weekly limits is left.
+- **Claude Code page.** A little figure works while Claude works and sleeps when it does not. See what each Claude Code and Codex session is doing, your last 24 hours, and how much of your session and weekly limits is left.
 - **Chat.** Ask Claude anything, or let it explain, fix or summarize what you copied last. It uses the Claude Code already installed and signed in on your PC.
-- **Liquid glass.** Your own wallpaper bends softly at the edges of the island, and its icons grow under the mouse like a dock.
+- **Liquid glass.** Clear glass that bends your own wallpaper at its edges, with icons that grow under the mouse like a dock.
 - **Music and volume.** Previous, play or pause, next, quieter and louder, for whatever is playing.
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
