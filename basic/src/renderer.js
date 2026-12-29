@@ -36,7 +36,7 @@ function setOpen(value) {
     // Drawing glass takes a moment, so do it while nothing moves.
     setTimeout(() => { if (!open) lookBehind(60_000); }, 700);
     // A fast PC waits longer, so that opening it again soon is as quick as possible.
-    rest(document.documentElement.classList.contains('low') ? 1500 : 15_000);
+    rest(document.documentElement.classList.contains('low') ? 5000 : 15_000);
   }
   render();
 }
@@ -108,10 +108,14 @@ let looking = false;
 const PANE = { idle: [108, 30, 15], live: [152, 30, 15], message: [168, 30, 15] };
 
 // Gives back the memory that starting or drawing needed, once nothing moves any more.
+// Never while the mouse is on the island: then it has to react at once.
 let restTimer;
-function rest(after = 1500) {
+function rest(after = 5000) {
   clearTimeout(restTimer);
-  restTimer = setTimeout(() => { if (!open) island.rest?.(); }, after);
+  restTimer = setTimeout(() => {
+    if (hovering || dragging) rest(after);
+    else if (!open) island.rest?.();
+  }, after);
 }
 
 // Redraws the glass when its picture of the desktop is older than `age`.

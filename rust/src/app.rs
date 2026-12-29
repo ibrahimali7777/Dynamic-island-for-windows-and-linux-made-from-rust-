@@ -475,20 +475,28 @@ fn drag_end(island: Shared) {
     island.save();
 }
 
+const NEAR: i32 = 150;
+
 /// The page has finished starting or drawing. Asking anew makes the web engine give back
 /// what it needed for that.
 #[tauri::command]
 fn rest(window: WebviewWindow) {
     use_little_memory(&window, false);
     use_little_memory(&window, true);
-    let _ = window.with_webview(|webview| {
+    let Some(area) = hwnd(&window).and_then(win::bounds) else { return };
+    let _ = window.with_webview(move |webview| {
         let mut own = vec![std::process::id()];
         // SAFETY: plain questions to the web engine, on the thread it belongs to.
         // Older engines cannot answer; then only the app's own memory is given back.
         let _ = unsafe { engine_processes(&webview, &mut own) };
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(600)); // the engine tidies up first
-            win::give_memory_back(&own);
+            // The mouse has come back: now it has to react at once, so leave it for next time.
+            let p = win::cursor();
+            let near = p.x >= area.left - NEAR && p.x < area.right + NEAR && p.y < area.bottom + NEAR;
+            if !near {
+                win::give_memory_back(&own);
+            }
         });
     });
 }
@@ -576,7 +584,6 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let tick = Duration::from_millis(50);
     // Looks often while the mouse is near, so a quick press is not missed.
     let near_tick = Duration::from_millis(10);
-    const NEAR: i32 = 150;
     const COVER_CHECK: Duration = Duration::from_millis(120);
     let mut last_sent = (0, 0, Instant::now());
     let mut next = Instant::now() + tick;

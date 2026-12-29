@@ -213,7 +213,7 @@ Click ($mid + 100) ($before + 62)
 Shot 'windows-8-low-end'
 Check 'low-end mode is plain black' ((Light ($mid - 150) ($before + 233)) -lt 0.08) "brightness $(Light ($mid - 150) ($before + 233))"
 [W]::SetCursorPos(5, 700) | Out-Null
-Start-Sleep 8
+Start-Sleep 10
 Write-Host "INFO  memory: high-end $high MB, low-end $(Memory) MB"
 
 $all = Get-CimInstance Win32_Process

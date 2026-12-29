@@ -39,7 +39,8 @@ foreach ($i in 1..$Times) {
   if (-not $ok) { $bad++ }
   Write-Host "$(if ($ok) { 'PASS' } else { 'FAIL' })  drag $i after $wait ms: mouse moved $cursor, island moved $moved"
   [D]::SetCursorPos(5, 700) | Out-Null
-  Start-Sleep -Milliseconds 1500
+  # Now and then wait until the app has given its memory back, and drag right after that.
+  Start-Sleep -Milliseconds $(if ($i % 4) { 1500 } else { 7500 })
 }
 Start-Process (Join-Path $env:LOCALAPPDATA $Exe) -ArgumentList '--quit' -Wait
 $p.WaitForExit(5000) | Out-Null
