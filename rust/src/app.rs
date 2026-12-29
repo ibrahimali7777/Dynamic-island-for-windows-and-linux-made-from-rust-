@@ -18,8 +18,8 @@ use windows::Win32::Foundation::{HWND, RECT};
 
 const WIDTH: f64 = 500.0;
 const HEIGHT: f64 = 300.0;
-const STRIP: f64 = 40.0; // height kept clear for the island
-const PANEL: (f64, f64) = (460.0, 246.0); // the open panel in style.css, with a small gap below
+const STRIP: f64 = 50.0; // height kept clear for the island
+const PANEL: (f64, f64) = (460.0, 256.0); // the open panel in style.css, with a small gap below
 const NOTE_CHARS: usize = 200_000;
 /// Many apps copy in two steps. Reading between them blocks the second step and
 /// makes the other app's copy fail, so wait until the clipboard has been quiet.
@@ -37,6 +37,18 @@ struct Saved {
     limits: Vec<Limit>,
     folders: Option<Vec<PathBuf>>,
     power: Option<Power>, // None until chosen
+    pace: Pace,
+}
+
+/// How fast the island moves.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Pace {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+    Off,
 }
 
 /// How strong the user's PC is.
@@ -49,7 +61,7 @@ enum Power {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, limits: vec![], folders: None, power: None }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, limits: vec![], folders: None, power: None, pace: Pace::Normal }
     }
 }
 
@@ -169,6 +181,7 @@ struct PageState {
     #[serde(rename = "autoHide")]
     auto_hide: bool,
     power: Option<Power>,
+    pace: Pace,
     startup: bool,
 }
 
@@ -183,6 +196,7 @@ fn state(island: Shared) -> PageState {
         keep_clear: island.saved.keep_clear,
         move_aside: island.saved.move_aside,
         power: island.saved.power,
+        pace: island.saved.pace,
         auto_hide: island.saved.auto_hide,
         startup: win::starts_with_windows(),
     }
@@ -355,6 +369,13 @@ fn open_claude() {
 fn set_power(island: Shared, value: Power) {
     let mut island = lock(&island);
     island.saved.power = Some(value);
+    island.save();
+}
+
+#[tauri::command]
+fn set_pace(island: Shared, value: Pace) {
+    let mut island = lock(&island);
+    island.saved.pace = value;
     island.save();
 }
 
@@ -620,7 +641,7 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             cover_at = Instant::now() + COVER_CHECK;
             let px = |v: f64| (v * win::scale(hwnd)).round() as i32;
             let middle = (b.left + b.right) / 2;
-            let area = RECT { left: middle - px(54.0), right: middle + px(54.0), top: b.top + px(5.0), bottom: b.top + px(28.0) };
+            let area = RECT { left: middle - px(54.0), right: middle + px(54.0), top: b.top + px(14.0), bottom: b.top + px(37.0) };
             let _ = window.emit("covered", (win::covers(area),));
         }
         let p = win::cursor();
@@ -729,7 +750,7 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            set_keep_clear, set_move_aside, set_power, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
+            set_keep_clear, set_move_aside, set_power, set_pace, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
             set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest
         ])

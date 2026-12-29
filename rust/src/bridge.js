@@ -17,6 +17,7 @@
     setMoveAside: (on) => call('set_move_aside', { on }),
     usage: () => call('usage'),
     media: (name) => call('media', { name }),
+    setPace: (value) => call('set_pace', { value }),
     setPower: (value) => call('set_power', { value }),
     setAutoHide: (on) => call('set_auto_hide', { on }),
     setStartup: (on) => call('set_startup', { on }),

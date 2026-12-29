@@ -18,8 +18,8 @@ const clipboardReady = createWatch();
 const WIDTH = 500;
 const HEIGHT = 300;
 const NEAR = 150; // how close to the window the mouse is watched closely
-const STRIP = 40; // height kept clear for the island
-const PANEL = { width: 460, height: 246 }; // the open panel in style.css, with a small gap below
+const STRIP = 50; // height kept clear for the island
+const PANEL = { width: 460, height: 256 }; // the open panel in style.css, with a small gap below
 const SHORTCUT = 'Control+Shift+Space';
 const STARTUP = 'Dynamic Island'; // its name in the list of apps that start with Windows
 const POLL_MS = 100;
@@ -171,7 +171,7 @@ function checkCover() {
   const { scaleFactor } = screen.getPrimaryDisplay();
   const b = win.getBounds();
   const middle = b.x + b.width / 2;
-  const area = { left: middle - 54, right: middle + 54, top: b.y + 5, bottom: b.y + 28 };
+  const area = { left: middle - 54, right: middle + 54, top: b.y + 14, bottom: b.y + 37 };
   for (const side in area) area[side] = Math.round(area[side] * scaleFactor);
   const covered = aside.covers(area);
   if (covered !== null) win.webContents.send('covered', covered);
@@ -244,12 +244,17 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, startup: startup() }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, pace: saved.pace, startup: startup() }));
   handle('usage', () => usage.read());
   listen('media', (name) => media(name));
   handle('power', (value) => {
     if (value !== 'low' && value !== 'high') return;
     saved.power = value;
+    save();
+  });
+  handle('pace', (value) => {
+    if (!['slow', 'normal', 'fast', 'off'].includes(value)) return;
+    saved.pace = value;
     save();
   });
   handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });

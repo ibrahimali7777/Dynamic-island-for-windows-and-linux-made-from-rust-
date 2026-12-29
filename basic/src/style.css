@@ -22,6 +22,7 @@
   --panel-w: min(460px, 100vw - 16px);
   --panel-h: min(236px, 100vh - 40px);
   --spring: linear(0, 0.046, 0.154, 0.291, 0.434, 0.568, 0.686, 0.784, 0.862, 0.921, 0.963, 0.992, 1.01, 1.02, 1.025, 1.025, 1.024, 1.02, 1.017, 1.013, 1.01, 1.007, 1.005, 1.003, 1.002, 1.001, 1, 1, 1);
+  --pace: 1; /* chosen in Settings: longer or shorter movements */
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -31,7 +32,7 @@ body {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 5px;
+  padding-top: 14px; /* the space above the island */
   font: 12px/1.4 var(--font);
   letter-spacing: -.008em;
   color: var(--text);
@@ -50,7 +51,7 @@ body {
   height: calc(var(--h) * 1px);
   flex: none;
   will-change: transform;
-  transition: transform .3s var(--spring), translate .4s var(--spring);
+  transition: transform calc(.4s * var(--pace)) var(--spring), translate calc(.4s * var(--pace)) var(--spring);
 }
 #island[data-state="live"] { --w: 152; }
 #island[data-state="message"] { --w: 168; }
@@ -73,7 +74,7 @@ body {
   opacity: 0;
   transform: scale(calc(var(--w) / var(--sw)), calc(var(--h) / var(--sh)));
   transform-origin: top;
-  transition: transform .34s var(--quick), opacity .14s .1s;
+  transition: transform calc(.46s * var(--pace)) var(--quick), opacity calc(.2s * var(--pace)) calc(.18s * var(--pace));
   will-change: transform, opacity;
   pointer-events: none;
 }
@@ -89,9 +90,9 @@ body {
   corner-shape: superellipse(1.25); /* Apple's continuous corner */
   box-shadow: inset 0 0 0 1px #ffffff14, 0 8px 22px #00000052;
 }
-[data-state="idle"] [data-for="idle"], [data-state="live"] [data-for="live"], [data-state="message"] [data-for="message"] { opacity: 1; transition: transform .34s var(--quick), opacity .12s .08s; }
-[data-state="open"] .skin { transition: transform .42s var(--spring), opacity .12s .04s; }
-[data-state="open"] [data-for="open"] { opacity: 1; transition: transform .42s var(--spring), opacity .08s; }
+[data-state="idle"] [data-for="idle"], [data-state="live"] [data-for="live"], [data-state="message"] [data-for="message"] { opacity: 1; transition: transform calc(.46s * var(--pace)) var(--quick), opacity calc(.16s * var(--pace)) calc(.14s * var(--pace)); }
+[data-state="open"] .skin { transition: transform calc(.8s * var(--pace)) var(--spring), opacity calc(.16s * var(--pace)) calc(.05s * var(--pace)); }
+[data-state="open"] [data-for="open"] { opacity: 1; transition: transform calc(.8s * var(--pace)) var(--spring), opacity calc(.1s * var(--pace)); }
 
 /* Hidden at the top: the island slides away and leaves a small notch. */
 #handle {
@@ -107,13 +108,16 @@ body {
   will-change: transform, opacity;
   touch-action: none;
   pointer-events: none;
-  transition: opacity .16s, transform .2s var(--quick);
+  transition: opacity calc(.16s * var(--pace)), transform calc(.2s * var(--pace)) var(--quick);
 }
 #handle svg { display: block; width: 100%; height: 100%; }
-.tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity .1s .1s, transform .42s .1s var(--spring); }
-.tucked.out #handle { opacity: 0; transform: scale(.7, 0); transition: opacity .1s, transform .2s var(--quick); } /* the island has come out of it */
+.tucked #handle { opacity: 1; transform: none; pointer-events: auto; transition: opacity calc(.14s * var(--pace)) calc(.24s * var(--pace)); }
+.tucked.out #handle { opacity: 0; transition: opacity calc(.14s * var(--pace)); } /* the island has come out of it */
 body.live #handle path { stroke: var(--accent); stroke-width: 1; } /* a timer is running */
-.tucked #island:is([data-state="idle"], [data-state="live"]) { transform: translateY(-46px); transition: transform .26s var(--quick); }
+/* It shrinks into the notch, and grows out of it again. */
+.tucked #island:is([data-state="idle"], [data-state="live"]) { --w: 66; --h: 12; transform: translateY(-14px); pointer-events: none; transition: transform calc(.46s * var(--pace)) var(--quick); }
+.tucked #island:is([data-state="idle"], [data-state="live"]) :is(.skin, #bar) { opacity: 0; }
+.tucked #island:is([data-state="idle"], [data-state="live"]) #bar { pointer-events: none; }
 
 /* Glass: glass.js draws the desktop behind, bent at the edge, once per shape. */
 .glass { display: none; }
@@ -137,7 +141,7 @@ body.live #handle path { stroke: var(--accent); stroke-width: 1; } /* a timer is
   font-variant-numeric: tabular-nums;
   touch-action: none;
 }
-#bar::before { content: ""; position: absolute; inset: -6px 0 auto; height: 6px; } /* reaches the edge of the screen, where the notch was */
+#bar::before { content: ""; position: absolute; inset: -14px 0 auto; height: 14px; } /* reaches the edge of the screen, where the notch was */
 #bar > * { display: none; }
 [data-state="open"] #bar { height: 40px; }
 [data-state="message"] :is(#check, #message),
@@ -165,7 +169,7 @@ body.live #handle path { stroke: var(--accent); stroke-width: 1; } /* a timer is
   opacity: 0;
   transform: translateX(-24px) scale(.5);
   pointer-events: none;
-  transition: transform .45s var(--spring), opacity .2s;
+  transition: transform calc(.5s * var(--pace)) var(--spring), opacity calc(.2s * var(--pace));
 }
 #island.split { translate: -18px; }
 #bubble.split { opacity: 1; transform: none; box-shadow: inset 0 0 0 1px #ffffff14; }
@@ -186,14 +190,14 @@ body.live #handle path { stroke: var(--accent); stroke-width: 1; } /* a timer is
   gap: 7px;
   opacity: 0;
   visibility: hidden;
-  transform: scale(.94);
+  transform: scale(.14); /* grows together with the skins */
   transform-origin: top;
   pointer-events: none;
-  transition: opacity .12s, visibility .12s, transform .3s;
+  transition: opacity calc(.14s * var(--pace)), visibility calc(.14s * var(--pace)), transform calc(.46s * var(--pace)) var(--quick);
 }
-[data-state="open"] #panel { opacity: 1; visibility: visible; transform: none; transition: opacity .2s .05s, transform .45s var(--spring), visibility 0s; }
+[data-state="open"] #panel { opacity: 1; visibility: visible; transform: none; transition: opacity calc(.3s * var(--pace)) calc(.12s * var(--pace)), transform calc(.8s * var(--pace)) var(--spring), visibility 0s; }
 [data-state="open"] #panel :is(button, input, textarea, label, ul, .card) { pointer-events: auto; }
-section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; animation: page .22s ease-out; }
+section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; animation: page calc(.24s * var(--pace)) ease-out; }
 
 button, input, textarea { font: inherit; letter-spacing: inherit; color: inherit; border: 0; }
 button { border-radius: 99px; padding: 5px 12px; background: var(--fill); font-weight: 500; }
@@ -428,9 +432,9 @@ textarea { flex: 1; resize: none; padding: 10px 13px; border-radius: 16px; }
 #settings { gap: 5px; overflow-y: auto; scrollbar-width: none; }
 #settings > * { flex: none; }
 .setting { display: flex; justify-content: space-between; align-items: center; padding: 5px 12px; background: var(--fill); border-radius: 13px; }
-#power { display: flex; gap: 2px; margin-right: -7px; }
-#power button { padding: 2px 10px; background: none; color: var(--muted); }
-#power [aria-pressed="true"] { background: var(--fill-hover); color: var(--text); }
+#power, #pace { display: flex; gap: 2px; margin-right: -7px; }
+#power button, #pace button { padding: 2px 10px; background: none; color: var(--muted); }
+:is(#power, #pace) [aria-pressed="true"] { background: var(--fill-hover); color: var(--text); }
 [role="switch"] { appearance: none; width: 34px; height: 20px; padding: 2px; border-radius: 12px; background: #48484a; transition: background .2s; }
 [role="switch"]::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .25s var(--spring); }
 [role="switch"]:checked { background: #30b14c; }
@@ -452,9 +456,9 @@ textarea { flex: 1; resize: none; padding: 10px 13px; border-radius: 16px; }
 }
 .low .glass { display: none; }
 .low #island .skin { background: #000; box-shadow: inset 0 0 0 1px #ffffff24; }
-.low :is(#island, #bubble, #panel, #handle, .skin) { transition-duration: .16s !important; transition-delay: 0s !important; }
+.low :is(#island, #bubble, #panel, #handle, .skin) { transition-duration: calc(.4s * var(--pace)) !important; transition-delay: 0s !important; }
 .low :is(section, .working::before, .figure svg, #terminal i), .low .waiting p::before { animation: none !important; }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; }
-}
+/* "Off" in Settings. The choice there counts, not the one in Windows, because many turn
+   that one off only to make an old PC faster. */
+.still :is(*, *::before, *::after) { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; }

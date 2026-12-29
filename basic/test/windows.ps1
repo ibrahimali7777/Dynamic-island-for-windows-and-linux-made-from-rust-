@@ -139,7 +139,7 @@ Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "within $($
 Check 'windows glide, not jump' ($steps.Count -ge 9) "places on the way: $($steps -join ' ')"
 $a = Colour ($mid - 150) ($before + 233); $b = Colour ($mid + 150) ($before + 233)
 Check 'the wallpaper shows through the glass' ($a.R -gt $a.B + 8 -and $b.B -gt $b.R + 8) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
-[W]::SetCursorPos($mid - 60, 60) | Out-Null; Start-Sleep -Milliseconds 300
+[W]::SetCursorPos($mid - 60, 69) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
 Shot 'windows-4-timer'
@@ -169,7 +169,7 @@ Stop-Process -Id $max.Id
 # A window that reaches under the island, like a browser with its tabs at the very top.
 $under = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'UnderTest', "`$f.BackColor = 'White'; `$f.FormBorderStyle = 'Sizable'; `$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 300), 0, 600, 400")
 Start-Sleep 5
-$tab = Light ($mid - 45) ($before + 24)
+$tab = Light ($mid - 45) ($before + 33)
 Shot 'windows-6-tabs'
 Check 'slides away so tabs under it can be seen' ($tab -gt 0.7) "brightness where the island was: $tab"
 [W]::SetCursorPos($mid, $before + 2) | Out-Null
@@ -194,10 +194,10 @@ function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Mill
 $high = Memory
 [W]::SetCursorPos($mid, $before + 20) | Out-Null
 Start-Sleep 1
-Click ($mid - 57) ($before + 27)
+Click ($mid - 57) ($before + 36)
 Shot 'windows-7-settings'
 # When windows stay where they are, the glass shows the window behind it.
-Click ($mid + 187) ($before + 168)
+Click ($mid + 187) ($before + 177)
 [W]::SetCursorPos(5, 700) | Out-Null
 $green = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'GreenTest', "`$f.BackColor = 'LimeGreen'; `$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 400), 0, 800, 500")
 Start-Sleep 5
@@ -211,10 +211,10 @@ Stop-Process -Id $green.Id
 Start-Sleep 2
 [W]::SetCursorPos($mid, $before + 20) | Out-Null
 Start-Sleep 1
-Click ($mid - 57) ($before + 27)
-Click ($mid + 187) ($before + 168)
+Click ($mid - 57) ($before + 36)
+Click ($mid + 187) ($before + 177)
 # "Hide at the top until I point there" leaves the small notch, and gives the strip back.
-Click ($mid + 187) ($before + 203)
+Click ($mid + 187) ($before + 212)
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 2
 Shot 'windows-8-notch'
@@ -223,10 +223,10 @@ Check 'hides at the top as a small notch' ((Light ($mid + 20) ($before + 4)) -lt
 $opened = Until { (Light $mid 218) -lt 0.54 }
 Check 'pointing at the notch opens it' ($opened -ge 0) "after $opened s"
 Start-Sleep 1
-Click ($mid - 57) ($before + 27)
-Click ($mid + 187) ($before + 203)
+Click ($mid - 57) ($before + 36)
+Click ($mid + 187) ($before + 212)
 Check 'turning it off brings the pill back' ([W]::Top() -ge $before + 36) "work area starts at $([W]::Top())"
-Click ($mid + 100) ($before + 62)
+Click ($mid + 100) ($before + 71)
 Shot 'windows-8-low-end'
 Check 'low-end mode is plain black' ((Light ($mid - 150) ($before + 233)) -lt 0.08) "brightness $(Light ($mid - 150) ($before + 233))"
 [W]::SetCursorPos(5, 700) | Out-Null

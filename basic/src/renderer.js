@@ -9,6 +9,7 @@ let hoverTimer;
 let dragging = false;
 let hovering = false;
 let autoHide = false;
+let pace = 1; // how long movements take, 1 is normal
 let closed = false; // to the background
 let covered = false;
 
@@ -34,12 +35,12 @@ function setOpen(value) {
   if (!open) {
     document.activeElement?.blur();
     // Drawing glass takes a moment, so do it while nothing moves.
-    setTimeout(() => { if (!open) lookBehind(60_000); }, 700);
+    setTimeout(() => { if (!open) lookBehind(60_000); }, 200 + 600 * pace);
     // A fast PC waits longer, so that opening it again soon is as quick as possible.
     rest(document.documentElement.classList.contains('low') ? 5000 : 15_000);
   }
   // Windows that moved aside are no longer behind the glass.
-  else if ($('move-aside').checked) setTimeout(() => { if (open) lookBehind(); }, 420);
+  else if ($('move-aside').checked) setTimeout(() => { if (open) lookBehind(); }, Math.max(420, 750 * pace));
   render();
 }
 
@@ -80,7 +81,7 @@ island.onCursor((x, y) => {
   if (dragging) return;
   let over = x !== undefined;
   // Asking the page is slow, so while the panel is open its size is enough.
-  if (over && open) over = Math.abs(x - middle) <= half && y <= 241;
+  if (over && open) over = Math.abs(x - middle) <= half && y <= 250;
   else if (over) over = Boolean(document.elementFromPoint(x, y)?.closest('#island, #handle'));
   if (over === hovering) return;
   hovering = over;
@@ -140,7 +141,7 @@ async function lookBehind(age = 0, panelOnly = false) {
     const panel = $('panel');
     for (const canvas of el.querySelectorAll(panelOnly ? '[data-for="open"] .glass' : '.glass')) {
       const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, 28];
-      await Glass.draw(canvas, behind, ...pane, 5);
+      await Glass.draw(canvas, behind, ...pane, 14);
     }
     if (!document.documentElement.classList.contains('low')) el.classList.add('lens');
   } catch (err) {
@@ -675,6 +676,16 @@ function showPower(power) {
 for (const button of document.querySelectorAll('[data-power]')) {
   button.addEventListener('click', () => { showPower(button.dataset.power); island.setPower(button.dataset.power); });
 }
+const PACES = { slow: 1.7, normal: 1, fast: 0.55, off: 0 };
+function showPace(name) {
+  pace = PACES[name] ?? 1;
+  document.documentElement.style.setProperty('--pace', pace);
+  document.documentElement.classList.toggle('still', !pace);
+  for (const b of document.querySelectorAll('[data-pace]')) b.setAttribute('aria-pressed', b.dataset.pace === name);
+}
+for (const button of document.querySelectorAll('[data-pace]')) {
+  button.addEventListener('click', () => { showPace(button.dataset.pace); island.setPace?.(button.dataset.pace); });
+}
 $('auto-hide').addEventListener('change', () => { autoHide = $('auto-hide').checked; tuck(); island.setAutoHide(autoHide); });
 $('startup').addEventListener('change', () => island.setStartup($('startup').checked));
 $('recording').addEventListener('change', () => island.pause(!$('recording').checked));
@@ -784,6 +795,7 @@ island.state().then((state) => {
   tuck();
   // Until something is chosen, a PC with little memory gets the light version.
   const small = (navigator.deviceMemory ?? 8) <= 4 || navigator.hardwareConcurrency <= 2;
+  showPace(state.pace ?? 'normal');
   if (!state.power) island.setPower(small ? 'low' : 'high');
   showPower(state.power ?? (small ? 'low' : 'high'));
   setTimeout(() => { if (!open) island.panelOpen(false); }, 3000); // give back what starting needed

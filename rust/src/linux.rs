@@ -20,8 +20,8 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow};
 
 const WIDTH: i32 = 500;
 const HEIGHT: i32 = 300;
-const STRIP: i32 = 40; // height kept clear for the island
-const PANEL_HEIGHT: i32 = 246; // the open panel in style.css, with a small gap below
+const STRIP: i32 = 50; // height kept clear for the island
+const PANEL_HEIGHT: i32 = 256; // the open panel in style.css, with a small gap below
 const NOTE_CHARS: usize = 200_000;
 /// Password managers add this to copies that must not be recorded.
 const PRIVATE_FORMAT: &str = "x-kde-passwordManagerHint";

@@ -77,7 +77,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   };
   await page.mouse.move(250, 20); await state('open');
   await switchHiding();
-  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 0
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('bar')).opacity === '0'
     && getComputedStyle(document.getElementById('handle')).opacity === '1');
   await page.mouse.move(250, 4); await state('open');
   await switchHiding();
@@ -185,6 +185,10 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
     setTimeout(() => { box.scrollTop = 0; done(seen); }, 900);
   }));
   assert.ok(stops.length >= 4 && stops.at(-1) === 50, `the wheel glides: ${stops}`);
+  for (const [name, value] of [['slow', '1.7'], ['off', '0'], ['normal', '1']]) {
+    await page.click(`[data-pace=${name}]`);
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--pace')), value, `animation speed ${name}`);
+  }
   await page.click('[data-power=low]'); await page.waitForSelector('html.low');
   assert.equal(await page.evaluate(() => {
     const island = document.getElementById('island');
@@ -199,7 +203,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   // Another window right behind the island.
   await app.evaluate(({ BrowserWindow }) => { global.covered = setInterval(() => BrowserWindow.getAllWindows()[0].webContents.send('covered', true), 20); });
   await page.mouse.move(250, 290); await state('live');
-  await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().bottom <= 0);
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('bar')).opacity === '0');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('handle')).pointerEvents === 'auto');
   await page.mouse.move(250, 2); await state('open'); // the thin line opens it too
   await page.waitForFunction(() => document.getElementById('island').getBoundingClientRect().top >= 0);
@@ -245,7 +249,7 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   assert.equal(await page.evaluate(() => window.open('https://example.com')), null);
   at('closing');
   // Closing leaves the notch, and it keeps working in the background; only Quit ends it.
-  const pill = (shown) => page.waitForFunction((want) => (document.getElementById('island').getBoundingClientRect().top >= 0) === want
+  const pill = (shown) => page.waitForFunction((want) => (getComputedStyle(document.getElementById('bar')).opacity === '1') === want
     && (getComputedStyle(document.getElementById('handle')).opacity === '0') === want, shown);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await pill(false);

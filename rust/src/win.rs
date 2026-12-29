@@ -660,7 +660,7 @@ pub fn start_splash(position: f64, window_width: f64) {
         let room = f64::from(screen.right - screen.left) - window_width * scale;
         let x = screen.left + (room.max(0.0) * position + (window_width.min(f64::from(screen.right - screen.left) / scale) * scale - f64::from(width)) / 2.0).round() as i32;
         let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
-        let Ok(hwnd) = CreateWindowExW(style, SPLASH, w!(""), WS_POPUP, x, screen.top + px(5.0), width, height, None, None, None, None) else {
+        let Ok(hwnd) = CreateWindowExW(style, SPLASH, w!(""), WS_POPUP, x, screen.top + px(14.0), width, height, None, None, None, None) else {
             return;
         };
         SetWindowRgn(hwnd, Some(CreateRoundRectRgn(0, 0, width + 1, height + 1, height, height)), false);

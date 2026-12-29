@@ -36,11 +36,11 @@ function WaitFor([scriptblock]$ready, $seconds, $what) {
   while (-not (& $ready)) { if ($t.Elapsed.TotalSeconds -gt $seconds) { throw "Timed out: $what" } }
 }
 function Open($app) {
-  [S]::SetCursorPos($mid, 20) | Out-Null
-  if ([S]::Dark($mid - 50, 20)) { throw 'The screen is already dark where the island goes' }
+  [S]::SetCursorPos($mid, 29) | Out-Null
+  if ([S]::Dark($mid - 50, 29)) { throw 'The screen is already dark where the island goes' }
   $t = [Diagnostics.Stopwatch]::StartNew()
   $app.Process = Start-Process (Join-Path $app.Folder $app.Exe) -PassThru
-  WaitFor { [S]::Dark($mid - 50, 20) } 40 "$($app.Name) to appear"
+  WaitFor { [S]::Dark($mid - 50, 29) } 40 "$($app.Name) to appear"
   $shown = $t.Elapsed.TotalMilliseconds
   # The mouse is already waiting there, so the panel opens as soon as the app can react.
   WaitFor { [S]::Dark($mid, 218) } 40 "$($app.Name) to react"
@@ -52,7 +52,7 @@ function Open($app) {
 function Close-App($app) {
   Start-Process (Join-Path $app.Folder $app.Exe) -ArgumentList '--quit' -Wait
   if (-not $app.Process.WaitForExit(10000)) { throw "$($app.Name) did not quit" }
-  WaitFor { -not [S]::Dark($mid - 50, 20) } 10 'the island to disappear'
+  WaitFor { -not [S]::Dark($mid - 50, 29) } 10 'the island to disappear'
   Start-Sleep 2
 }
 function Family($id) {
@@ -99,7 +99,7 @@ foreach ($round in 1..2) {
       Start-Sleep -Milliseconds (2300 + (Get-Random -Maximum 400))
       $t = [Diagnostics.Stopwatch]::StartNew()
       try { [Windows.Forms.Clipboard]::SetText("copy $round $i $($a.Name)") } catch { $a.Failed++; continue }
-      WaitFor { [S]::Dark($mid + 78, 20) } 5 "Copied to show in $($a.Name), try $i"
+      WaitFor { [S]::Dark($mid + 78, 29) } 5 "Copied to show in $($a.Name), try $i"
       $a.Copy += $t.Elapsed.TotalMilliseconds
     }
     Start-Sleep 3
@@ -110,10 +110,10 @@ foreach ($round in 1..2) {
 function Click($x, $y) { [S]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [S]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [S]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 800 }
 foreach ($a in $apps) {
   Open $a | Out-Null
-  [S]::SetCursorPos($mid, 20) | Out-Null
+  [S]::SetCursorPos($mid, 29) | Out-Null
   Start-Sleep 1
-  Click ($mid - 57) 27
-  Click ($mid + 100) 62
+  Click ($mid - 57) 36
+  Click ($mid + 100) 71
   [S]::SetCursorPos(5, 700) | Out-Null
   Start-Sleep 28
   $ids = Family $a.Process.Id

@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('island', {
   setMoveAside: (value) => ipcRenderer.invoke('move-aside', value),
   usage: () => ipcRenderer.invoke('usage'),
   media: (name) => ipcRenderer.send('media', name),
+  setPace: (value) => ipcRenderer.invoke('pace', value),
   setPower: (value) => ipcRenderer.invoke('power', value),
   setAutoHide: (value) => ipcRenderer.invoke('auto-hide', value),
   setStartup: (value) => ipcRenderer.invoke('startup', value),
