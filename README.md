@@ -56,7 +56,7 @@ Open the file you downloaded. The app has no paid signing certificate, so Window
 | Click a copied item | It is copied again; paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Opens or closes the panel |
 | Drag the pill or the notch | Slides it left or right |
-| Settings icon | Pick low-end or high-end, pause saving, choose whether windows make room, hide it at the top, or start it with Windows |
+| Settings icon | Pick low-end or high-end, set the animation speed, pause saving, choose whether windows make room, hide it at the top, or start it with Windows |
 | Right-click its icon near the clock | Quit |
 
 ## Rust or Basic?
@@ -67,16 +67,16 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 |---|---|---|
 | Installer | 116 MB | **1.6 MB** |
 | Installed | 361 MB | **4.8 MB** |
-| Pill appears | 0.35 s | **0.09 s** |
-| Ready to use | **0.49 s** | 0.64 s |
-| Ready to use, very first start | **2.6 s** | 6.8 s |
-| "Copied" shows after a copy | 0.24 s | **0.13 s** |
-| Searching 100 long items | 0.50 ms | **0.08 ms** |
-| Memory while closed, soon after starting, High-end | **10.5 MB** | 11.6 MB |
-| Memory while closed, half a minute after use, Low-end | 34 MB | **20 MB** |
-| Processor at rest (one core) | **0.9%** | 1.2% |
+| Pill appears | 0.35 s | **0.08 s** |
+| Ready to use | **0.72 s** | 0.95 s |
+| Ready to use, very first start | **1.7 s** | 8.1 s |
+| "Copied" shows after a copy | 0.43 s | **0.37 s** |
+| Searching 100 long items | 0.55 ms | **0.08 ms** |
+| Memory while closed, soon after starting, High-end | **9 MB** | 12 MB |
+| Memory while closed, half a minute after use, Low-end | 29 MB | **10 MB** |
+| Processor at rest (one core) | **1.2%** | 1.6% |
 
-The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. Memory is what the app holds in RAM while the island is closed: it hands back what it does not need, and uses more while it is open. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
+"Ready to use" and "Copied" include the opening animation at Normal speed. The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. Memory is what the app holds in RAM while the island is closed: it hands back what it does not need, and uses more while it is open. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 
 ## Good to know
 
