@@ -70,7 +70,22 @@ class Strip {
       this.message(ABM_SETPOS, data);
       this.current = wanted;
     }
+    this.top = data.rc.top;
+    this.height = height;
     return data.rc.top;
+  }
+
+  // Makes the next `reserve` ask Windows again, even for the same place. When Windows has
+  // forgotten the strip altogether, it has to be registered anew.
+  renew(forgotten = false) {
+    if (forgotten) this.release();
+    this.current = '';
+  }
+
+  // True if Windows no longer keeps the strip clear, although it was asked to. That
+  // happens when screens are added, removed or changed while Explorer is busy.
+  lost(workTop) {
+    return this.supported && this.held && workTop < this.top + this.height - 2;
   }
 
   // Only asks to be told about full-screen apps, without keeping any place clear.

@@ -1,5 +1,7 @@
 //! The few Windows functions the island needs, wrapped so the rest stays safe code.
 
+use crate::picture::Copied;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -13,14 +15,20 @@ use windows::Win32::Graphics::Gdi::{
     HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
 };
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
+use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
 use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ};
 use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+use windows::Win32::System::SystemServices::{GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
-use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -32,6 +40,14 @@ pub enum Event {
     Hotkey,
     Layout,
     Fullscreen(bool),
+    /// Screens were changed, or the PC woke up. Windows rearranges things for a while.
+    Settle,
+    /// Set everything again.
+    Again,
+    /// Look whether everything is still as it should be.
+    Care,
+    Wallpaper,
+    Brightness(u32),
     ShellRestarted,
     Show,
     Quit,
@@ -62,7 +78,12 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM,
     let event = match msg {
         WM_CLIPBOARDUPDATE => Some(Event::Clipboard),
         WM_HOTKEY => Some(Event::Hotkey),
-        WM_DISPLAYCHANGE | WM_DPICHANGED => Some(Event::Layout),
+        WM_DISPLAYCHANGE => Some(Event::Settle),
+        WM_DPICHANGED => Some(Event::Layout),
+        WM_SETTINGCHANGE if w.0 as u32 == SPI_SETDESKWALLPAPER.0 => Some(Event::Wallpaper),
+        WM_POWERBROADCAST if w.0 as u32 == PBT_APMRESUMEAUTOMATIC => Some(Event::Settle),
+        // SAFETY: Windows passes a POWERBROADCAST_SETTING with this message.
+        WM_POWERBROADCAST if w.0 as u32 == PBT_POWERSETTINGCHANGE => unsafe { (l.0 as *const POWERBROADCAST_SETTING).as_ref() }.and_then(power_news),
         STRIP_MESSAGE if w.0 as u32 == ABN_POSCHANGED => Some(Event::Layout),
         STRIP_MESSAGE if w.0 as u32 == ABN_FULLSCREENAPP => Some(Event::Fullscreen(l.0 != 0)),
         m if m == hook.taskbar_created => Some(Event::ShellRestarted),
@@ -74,6 +95,23 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM,
         let _ = hook.events.send(event);
     }
     unsafe { DefSubclassProc(hwnd, msg, w, l) }
+}
+
+/// The first message about each only says how it is now.
+fn power_news(setting: &POWERBROADCAST_SETTING) -> Option<Event> {
+    static KNOWN: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+    // SAFETY: both settings asked for below have a value of four bytes.
+    let value = || unsafe { setting.Data.as_ptr().cast::<u32>().read_unaligned() };
+    if setting.DataLength != 4 {
+        return None;
+    }
+    if setting.PowerSetting == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS {
+        KNOWN[0].swap(true, Ordering::Relaxed).then(|| Event::Brightness(value().min(100)))
+    } else if setting.PowerSetting == GUID_CONSOLE_DISPLAY_STATE {
+        (KNOWN[1].swap(true, Ordering::Relaxed) && value() == 1).then_some(Event::Settle)
+    } else {
+        None
+    }
 }
 
 /// A tool window never gets a button on the taskbar, also not after it was hidden.
@@ -163,6 +201,10 @@ pub fn watch(hwnd: HWND, events: Sender<Event>) -> Result<()> {
         SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE));
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         AddClipboardFormatListener(hwnd)?;
+        for setting in [GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_CONSOLE_DISPLAY_STATE] {
+            // Lasts as long as the window. Without it, only the brightness is not shown.
+            let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &setting, DEVICE_NOTIFY_WINDOW_HANDLE);
+        }
         if RegisterHotKey(Some(hwnd), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE.0.into()).is_err() {
             eprintln!("Ctrl+Shift+Space is already used by another app.");
         }
@@ -193,16 +235,52 @@ impl Drop for OpenedClipboard {
     }
 }
 
-/// The copied text, or None if there is none or a password manager marked it private.
-pub fn read_clipboard(max_units: usize) -> Result<Option<String>> {
+pub enum Clip {
+    Text(String),
+    Picture(Copied),
+}
+
+fn png_format() -> u32 {
+    unsafe { RegisterClipboardFormatW(w!("PNG")) }
+}
+
+/// A copy of the bytes of one format on the clipboard, which must be open.
+unsafe fn clipboard_bytes(format: u32, most: usize) -> Result<Option<Vec<u8>>> {
+    unsafe {
+        let memory = HGLOBAL(GetClipboardData(format)?.0);
+        let size = GlobalSize(memory);
+        let start = GlobalLock(memory) as *const u8;
+        if start.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: Windows keeps this block valid until GlobalUnlock; `size` is its size.
+        let bytes = (size <= most).then(|| std::slice::from_raw_parts(start, size).to_vec());
+        let _ = GlobalUnlock(memory);
+        Ok(bytes)
+    }
+}
+
+/// What was copied, or None if there is nothing to keep or a password manager marked it private.
+pub fn read_clipboard(max_units: usize) -> Result<Option<Clip>> {
+    const MOST: usize = 256 * 1024 * 1024;
     unsafe {
         for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("Clipboard Viewer Ignore")] {
             if IsClipboardFormatAvailable(RegisterClipboardFormatW(name)).is_ok() {
                 return Ok(None);
             }
         }
-        if IsClipboardFormatAvailable(CF_UNICODETEXT.0.into()).is_err() {
-            return Ok(None);
+        let has = |format: u32| IsClipboardFormatAvailable(format).is_ok();
+        if !has(CF_UNICODETEXT.0.into()) {
+            let (png, bitmap) = (png_format(), u32::from(CF_DIB.0));
+            if !has(png) && !has(bitmap) {
+                return Ok(None);
+            }
+            let _open = OpenedClipboard::new(None)?;
+            return Ok(if has(png) {
+                clipboard_bytes(png, MOST)?.map(|bytes| Clip::Picture(Copied::Png(bytes)))
+            } else {
+                clipboard_bytes(bitmap, MOST)?.map(|bytes| Clip::Picture(Copied::Bitmap(bytes)))
+            });
         }
         let _open = OpenedClipboard::new(None)?;
         let memory = HGLOBAL(GetClipboardData(CF_UNICODETEXT.0.into())?.0);
@@ -216,25 +294,41 @@ pub fn read_clipboard(max_units: usize) -> Result<Option<String>> {
         let end = all.iter().position(|&u| u == 0).unwrap_or(units);
         let text = (end <= max_units).then(|| String::from_utf16_lossy(&all[..end]));
         let _ = GlobalUnlock(memory);
-        Ok(text)
+        Ok(text.map(Clip::Text))
     }
 }
 
 pub fn write_clipboard(owner: HWND, text: &str) -> Result<()> {
-    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    write_formats(owner, &[(CF_UNICODETEXT.0.into(), &units)])
+}
+
+/// As a PNG file, and as plain pixels for apps that do not know those.
+pub fn write_picture(owner: HWND, png: &[u8], bitmap: &[u8]) -> Result<()> {
+    write_formats(owner, &[(png_format(), png), (CF_DIB.0.into(), bitmap)])
+}
+
+fn write_formats(owner: HWND, formats: &[(u32, &[u8])]) -> Result<()> {
     unsafe {
         let _open = OpenedClipboard::new(Some(owner))?;
-        let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2)?;
-        let start = GlobalLock(memory) as *mut u16;
+        EmptyClipboard()?;
+        formats.iter().try_for_each(|(format, bytes)| write_format(*format, bytes))
+    }
+}
+
+/// The clipboard must be open and empty.
+unsafe fn write_format(format: u32, bytes: &[u8]) -> Result<()> {
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+        let start = GlobalLock(memory) as *mut u8;
         if start.is_null() {
             let _ = GlobalFree(Some(memory));
             return Err(windows::core::Error::from_thread());
         }
-        std::ptr::copy_nonoverlapping(units.as_ptr(), start, units.len());
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), start, bytes.len());
         let _ = GlobalUnlock(memory);
-        EmptyClipboard()?;
         // From here Windows owns the memory, unless this fails.
-        if let Err(err) = SetClipboardData(CF_UNICODETEXT.0.into(), Some(HANDLE(memory.0))) {
+        if let Err(err) = SetClipboardData(format, Some(HANDLE(memory.0))) {
             let _ = GlobalFree(Some(memory));
             return Err(err);
         }
@@ -303,6 +397,17 @@ impl Strip {
         }
     }
 
+    /// Makes the next `reserve` ask Windows again, even for the same place.
+    pub fn renew(&mut self) {
+        self.current = RECT::default();
+    }
+
+    /// True if Windows no longer keeps the strip clear, although it was asked to. That
+    /// happens when screens are added, removed or changed while Explorer is busy.
+    pub fn lost(&self) -> bool {
+        self.held && work_area().top < self.current.bottom - 2
+    }
+
     /// Explorer forgets every strip when it restarts.
     pub fn forget(&mut self) {
         self.active = false;
@@ -322,6 +427,96 @@ pub fn screen() -> RECT {
 
 pub fn scale(hwnd: HWND) -> f64 {
     f64::from(unsafe { GetDpiForWindow(hwnd) }.max(96)) / 96.0
+}
+
+/// Of the main screen. A window that is still on another one has that one's scale.
+pub fn screen_scale() -> f64 {
+    let (mut x, mut y) = (96, 96);
+    let _ = unsafe { GetDpiForMonitor(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    f64::from(x.max(96)) / 96.0
+}
+
+fn work_area() -> RECT {
+    let mut work = RECT::default();
+    let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut work).cast()), Default::default()) };
+    work
+}
+
+/// Also of a window that is hidden.
+pub fn rect(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
+    let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+    r
+}
+
+/// Hidden by Windows itself, for example because it was left on another desktop.
+fn cloaked(hwnd: HWND) -> bool {
+    let mut value = 0u32;
+    let _ = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut value).cast(), 4) };
+    value != 0
+}
+
+/// True if the island cannot be seen, or another window can cover it.
+pub fn gone(hwnd: HWND) -> bool {
+    let on_top = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+    !unsafe { IsWindowVisible(hwnd) }.as_bool() || cloaked(hwnd) || !on_top
+}
+
+/// True if a full-screen app covers the main screen. Looks at the windows from front to
+/// back; the first ordinary one in the middle decides.
+pub fn fullscreen() -> bool {
+    let screen = screen();
+    let (x, y) = ((screen.left + screen.right) / 2, (screen.top + screen.bottom) / 2);
+    let middle = RECT { left: x, top: y, right: x + 1, bottom: y + 1 };
+    unsafe {
+        let desktop = [GetShellWindow(), FindWindowW(w!("Progman"), None).unwrap_or_default(), FindWindowW(w!("WorkerW"), None).unwrap_or_default()];
+        let mut next = GetTopWindow(None);
+        for _ in 0..5000 {
+            let Ok(h) = next else { break };
+            next = GetWindow(h, GW_HWNDNEXT);
+            let ex_style = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+            // Not the dialogs in front of it either.
+            if !movable(h) || desktop.contains(&h) || ex_style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0 != 0 || GetWindow(h, GW_OWNER).is_ok() {
+                continue;
+            }
+            let Some(r) = bounds(h).filter(|r| overlaps(*r, middle) && !cloaked(h)) else { continue };
+            let framed = GetWindowLongW(h, GWL_STYLE) as u32 & (WS_CAPTION | WS_THICKFRAME).0 != 0;
+            return r.left <= screen.left && r.top <= screen.top && r.right >= screen.right && r.bottom >= screen.bottom && !(framed && IsZoomed(h).as_bool());
+        }
+    }
+    false
+}
+
+/// Tells which files change in a folder and the folders in it. Returns once that is
+/// no longer possible.
+pub fn watch_folder(folder: &std::path::Path, tell: impl Fn(PathBuf)) {
+    unsafe {
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        let Ok(handle) = CreateFileW(&HSTRING::from(folder), FILE_LIST_DIRECTORY.0, share, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None) else { return };
+        let mut news = vec![0u32; 4096]; // Windows wants it aligned like this
+        loop {
+            let mut length = 0;
+            let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
+            if ReadDirectoryChangesW(handle, news.as_mut_ptr().cast(), 4096 * 4, true, what, Some(&mut length), None, None).is_err() {
+                break;
+            }
+            // SAFETY: Windows filled `length` bytes with entries that say where the next one starts.
+            let bytes = std::slice::from_raw_parts(news.as_ptr().cast::<u8>(), length as usize);
+            let number = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+            let mut at = 0;
+            while let (Some(next), Some(size)) = (number(at), number(at + 8)) {
+                if let Some(name) = bytes.get(at + 12..at + 12 + size) {
+                    let units: Vec<u16> = name.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                    tell(folder.join(String::from_utf16_lossy(&units)));
+                }
+                if next == 0 {
+                    break;
+                }
+                at += next;
+            }
+        }
+        let _ = CloseHandle(handle);
+    }
 }
 
 pub fn cursor() -> POINT {
@@ -373,9 +568,7 @@ fn ordinary_windows() -> Vec<(HWND, RECT)> {
             if owner == GetCurrentProcessId() || !movable(h) || !framed || ex_style.contains(WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER).is_ok() {
                 continue;
             }
-            let mut cloaked = 0u32;
-            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
-            if let Some(rect) = bounds(h).filter(|_| cloaked == 0) {
+            if let Some(rect) = bounds(h).filter(|_| !cloaked(h)) {
                 found.push((h, rect));
             }
         }
@@ -438,8 +631,7 @@ const STEP: Duration = Duration::from_millis(8);
 const SETTLE: Duration = Duration::from_millis(300);
 
 fn in_the_way(zone: RECT) -> Vec<Moved> {
-    let mut work = RECT::default();
-    let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut work).cast()), Default::default()) };
+    let work = work_area();
     let windows = ordinary_windows().into_iter().filter(|(_, r)| overlaps(*r, zone));
     windows
         .map(|(window, r)| {
@@ -661,7 +853,7 @@ pub fn start_splash(position: f64, window_width: f64) {
         let screen = screen();
         let scale = f64::from(GetDpiForSystem()) / 96.0;
         let px = |v: f64| (v * scale).round() as i32;
-        let (width, height) = (px(108.0), px(30.0));
+        let (width, height) = (px(102.0), px(30.0));
         let room = f64::from(screen.right - screen.left) - window_width * scale;
         let x = screen.left + (room.max(0.0) * position + (window_width.min(f64::from(screen.right - screen.left) / scale) * scale - f64::from(width)) / 2.0).round() as i32;
         let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;

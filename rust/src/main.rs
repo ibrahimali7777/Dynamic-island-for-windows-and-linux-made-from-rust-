@@ -5,6 +5,10 @@ mod app;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
+mod now;
+#[cfg(windows)]
+mod picture;
+#[cfg(windows)]
 mod win;
 
 fn main() {

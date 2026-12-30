@@ -2,7 +2,6 @@
 // glass would show it: hardly blurred, not too bright, and bent at the edge.
 // It is drawn once, not on every frame, and in short turns, so nothing has to wait for it.
 const Glass = (() => {
-  const CORNER = 2.38; // the same corner as superellipse(1.25) in style.css
   const CALM = 40; // this many page pixels from the edge nothing bends any more
   const VIVID = 1.18; // colours look a little stronger through it
   const BRIGHTEST = 134; // white text is easy to read on anything darker than this
@@ -70,10 +69,23 @@ const Glass = (() => {
   const smooth = (from, to, v) => { const t = Math.min(1, Math.max(0, (v - from) / (to - from))); return t * t * (3 - 2 * t); };
   const fade = (v) => 1 / (1 + Math.exp(1.7 * v)); // half at the line itself, nothing far inside
 
+  // Real glass throws a shadow in the colour of the light that went through it, never grey.
+  function shadow({ w, h, pixels }) {
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 16) {
+      for (let c = 0; c < 3; c++) sum[c] += pixels[(y * w + x) * 4 + c];
+      count++;
+    }
+    const [blue, green, red] = sum.map((v) => Math.round((v / count / 256) * 0.3));
+    return `rgb(${red} ${green} ${blue} / .46)`;
+  }
+
   // Draws a piece of glass of this size (in page pixels), hanging from the top centre.
+  // `corner` is 2 for a circle and 4 for Apple's squircle, the same as in style.css.
   // How it bends and catches light follows the glass shader of BubuOS (MIT licence):
   // https://github.com/Hellomyfriend19/BubuOS, see THIRD-PARTY.md.
-  async function draw(canvas, behind, width, height, radius, top) {
+  async function draw(canvas, behind, width, height, radius, corner, top) {
     const { w: sw, h: sh, pixels, scale } = behind;
     const w = Math.round(width * scale);
     const h = Math.round(height * scale);
@@ -120,9 +132,9 @@ const Glass = (() => {
       let nx = 0;
       let ny = 0;
       if (qx > 0 && qy > 0) {
-        depth = radius - (qx ** CORNER + qy ** CORNER) ** (1 / CORNER);
-        nx = qx ** (CORNER - 1);
-        ny = qy ** (CORNER - 1);
+        depth = radius - (qx ** corner + qy ** corner) ** (1 / corner);
+        nx = qx ** (corner - 1);
+        ny = qy ** (corner - 1);
         const length = Math.hypot(nx, ny);
         nx /= length;
         ny /= length;
@@ -130,7 +142,6 @@ const Glass = (() => {
       const cover = Math.min(1, Math.max(0, depth * soft + 0.5));
       if (!cover) return 0;
       depth = Math.max(0, depth);
-      const upright = ny;
       if (px < 0) nx = -nx;
       if (py < 0) ny = -ny;
 
@@ -152,14 +163,19 @@ const Glass = (() => {
         by = mix(mix(by, aimY * bend, near), aimY * reach, line);
       }
 
-      // Light: a bright lip at the top and bottom, a thin line all around, and a soft glow.
-      const lip = fade((depth - 0.35 + 2.5 * (1 - upright)) / 0.7);
+      // The light comes from the top left. It is bright on the edge that faces it, and
+      // leaves through the opposite edge a little weaker. Just inside, the thick rim is
+      // slightly darker, most of all on the side away from the light.
+      const facing = -(nx * 0.42 + ny * 0.907);
+      const lit = facing > 0 ? facing : facing * -0.8;
+      const lip = fade((depth - 0.4 + 2.3 * (1 - lit)) / 0.7);
+      const rim = Math.exp(-(((depth - 3.4) / 1.9) ** 2)) * (0.05 - 0.03 * facing) * Math.min(1, power + 0.25);
       const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
-      const shine = (0.6 * lip + 0.3 * fade((depth - 0.7) / 0.35) + 0.1 * glow) * 255;
+      const shine = (0.66 * lip + 0.2 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
       // Colours bend by slightly different amounts.
-      const blue = sample(x + left + bx * 0.92 * scale, y + down + by * 0.92 * scale, 0);
+      const blue = sample(x + left + bx * 0.9 * scale, y + down + by * 0.9 * scale, 0);
       const green = sample(x + left + bx * scale, y + down + by * scale, 1);
-      const red = sample(x + left + bx * 1.08 * scale, y + down + by * 1.08 * scale, 2);
+      const red = sample(x + left + bx * 1.1 * scale, y + down + by * 1.1 * scale, 2);
       paint(spot, 0, blue, green, red, shine);
       return cover;
     };
@@ -184,7 +200,7 @@ const Glass = (() => {
 
         // The line along the edge is thinner than a pixel, so each pixel there is the
         // mix of nine spots. Otherwise the round corners would show small steps.
-        const deep = qx > 0 && qy > 0 ? radius - (qx ** CORNER + qy ** CORNER) ** (1 / CORNER) : radius - Math.max(qx, qy);
+        const deep = qx > 0 && qy > 0 ? radius - (qx ** corner + qy ** corner) ** (1 / corner) : radius - Math.max(qx, qy);
         if (deep < -2) continue; // outside the shape
         const n = deep < 4 ? 3 : 1;
         let glass = 0;
@@ -196,7 +212,7 @@ const Glass = (() => {
           const sy = py + dy / scale;
           const cover = edge(x + dx, y + dy, sx, sy, Math.abs(sx) - halfW + radius, Math.abs(sy) - halfH + radius, scale * n);
           glass += cover;
-          for (let c = 0; c < 3; c++) sums[c] += Math.min(255, spot[c]) * cover;
+          for (let c = 0; c < 3; c++) sums[c] += Math.min(255, Math.max(0, spot[c])) * cover;
         }
         if (!glass) continue;
         for (let c = 0; c < 3; c++) out[at + c] = sums[c] / glass;
@@ -211,5 +227,5 @@ const Glass = (() => {
     canvas.getContext('2d').putImageData(image, 0, 0);
   }
 
-  return { read, draw };
+  return { read, draw, shadow };
 })();

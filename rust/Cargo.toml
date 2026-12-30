@@ -1,6 +1,6 @@
 [package]
 name = "dynamic-island-rust"
-version = "0.2.0"
+version = "1.1.0"
 edition = "2021"
 description = "A Dynamic Island for the desktop (Rust version)"
 publish = false
@@ -16,12 +16,18 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 webview2-com = "0.39"
+png = "0.18"
 rfd = { version = "0.15", default-features = false }
 windows = { version = "0.62", features = [
-  "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_DataExchange",
-  "Win32_Storage_Xps", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi",
+  "Foundation", "Media_Control", "Storage_Streams", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_DataExchange",
+  "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+  "Win32_System_IO", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Only for the tests
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Media", "Win32_System_WinRT"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri = { version = "2", features = [] }

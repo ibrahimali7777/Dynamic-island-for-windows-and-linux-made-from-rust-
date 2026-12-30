@@ -1,0 +1,25 @@
+{
+  "lines": [
+    { "type": "ai-title", "aiTitle": "Fix the login page" },
+    { "type": "user", "timestamp": "2026-06-10T10:00:00Z", "cwd": "C:\\work\\shop", "message": { "content": "Fix it" } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:00:04Z", "message": { "stop_reason": "tool_use", "content": [{ "type": "tool_use", "name": "Bash" }] } },
+    { "type": "user", "timestamp": "2026-06-10T10:00:20Z", "message": { "content": [{ "type": "tool_result" }] } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:00:22Z", "isSidechain": true, "message": { "stop_reason": "end_turn", "content": [] } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:00:24Z", "message": { "stop_reason": "end_turn", "content": [{ "type": "thinking" }] } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:00:25Z", "message": { "stop_reason": "end_turn", "content": [{ "type": "text" }] } },
+    { "type": "user", "timestamp": "2026-06-10T10:01:00Z", "message": { "content": "Thanks" } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:01:03Z", "message": { "stop_reason": "end_turn", "content": [{ "type": "text" }] } },
+    { "type": "user", "timestamp": "2026-06-10T10:02:00Z", "message": { "content": [{ "type": "text" }] } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:02:03Z", "message": { "stop_reason": "tool_use", "content": [{ "type": "tool_use", "name": "AskUserQuestion" }] } },
+    { "type": "user", "timestamp": "2026-06-10T10:02:30Z", "message": { "content": [{ "type": "tool_result" }] } },
+    { "type": "assistant", "timestamp": "2026-06-10T10:02:40Z", "message": { "stop_reason": "end_turn", "content": [{ "type": "text" }] } }
+  ],
+  "news": [null, null, null, null, null, "done", null, null, null, null, "asks", null, "done"],
+  "title": "Fix the login page",
+  "project": "shop",
+  "codex": [
+    { "timestamp": "2026-06-10T10:00:00Z", "payload": { "type": "user_message", "cwd": "/work/api" } },
+    { "timestamp": "2026-06-10T10:00:30Z", "payload": { "type": "task_complete" } }
+  ],
+  "codexNews": [null, "done"]
+}

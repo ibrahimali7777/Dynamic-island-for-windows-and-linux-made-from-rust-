@@ -17,6 +17,9 @@
     setMoveAside: (on) => call('set_move_aside', { on }),
     usage: () => call('usage'),
     media: (name) => call('media', { name }),
+    cover: () => call('cover'),
+    picture: (id) => call('picture', { id }),
+    setOption: (name, on) => call('set_option', { name, on }),
     setPace: (value) => call('set_pace', { value }),
     setPower: (value) => call('set_power', { value }),
     setAutoHide: (on) => call('set_auto_hide', { on }),
@@ -51,5 +54,8 @@
     onClosed: on('closed'),
     onDesktop: on('desktop'),
     onChat: on('chat'),
+    onSong: on('song'),
+    onLevel: on('level'),
+    onAlert: on('alert'),
   });
 })();

@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('island', {
   setMoveAside: (value) => ipcRenderer.invoke('move-aside', value),
   usage: () => ipcRenderer.invoke('usage'),
   media: (name) => ipcRenderer.send('media', name),
+  cover: () => ipcRenderer.invoke('cover'),
+  picture: (id) => ipcRenderer.invoke('picture', id),
+  setOption: (name, value) => ipcRenderer.invoke('option', name, value),
   setPace: (value) => ipcRenderer.invoke('pace', value),
   setPower: (value) => ipcRenderer.invoke('power', value),
   setAutoHide: (value) => ipcRenderer.invoke('auto-hide', value),
@@ -48,4 +51,7 @@ contextBridge.exposeInMainWorld('island', {
   onClosed: on('closed'),
   onDesktop: on('desktop'),
   onChat: on('chat'),
+  onSong: on('song'),
+  onLevel: on('level'),
+  onAlert: on('alert'),
 });

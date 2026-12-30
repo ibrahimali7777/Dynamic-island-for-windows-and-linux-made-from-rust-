@@ -36,8 +36,13 @@ const launch = () => _electron.launch({
 
 // Never hang: say which step froze.
 let step = 'start';
-const at = (name) => { step = name; console.log(`  ${name}`); };
-setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 60_000).unref();
+let frozen;
+const at = (name) => {
+  step = name;
+  console.log(`  ${name}`);
+  clearTimeout(frozen);
+  frozen = setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 45_000).unref();
+};
 
 (async () => {
   at('launch');
@@ -90,7 +95,37 @@ setTimeout(() => { console.error(`FROZEN during: ${step}`); process.exit(1); }, 
   }
   await shot('2-copied'); await state('idle');
 
+  at('song, volume, news and pictures');
+  const send = (name, value) => app.evaluate(({ BrowserWindow }, [n, v]) => BrowserWindow.getAllWindows()[0].webContents.send(n, v), [name, value]);
+  const song = { title: '<b>Slow Orbit</b>', artist: 'Paper Comets', playing: true, cover: false };
+  await send('song', song); await state('card');
+  assert.equal(await page.locator('#card-title').textContent(), song.title); await shot('2-song');
+  await state('song');
+  await send('level', { kind: 'volume', value: 40, muted: false }); await state('wide');
+  await page.getByText('40', { exact: true }).waitFor(); await shot('2-volume'); await state('song');
+  await send('alert', { tool: 'Claude Code', asks: false, title: 'Add checkout' }); await state('card');
+  await page.getByText('Claude is done').waitFor(); await shot('2-claude'); await state('song');
+  await send('song', null); await state('idle');
+  const picture = await app.evaluate(async ({ clipboard, nativeImage, ClipboardItem }) => {
+    const image = nativeImage.createFromBitmap(Buffer.alloc(60 * 40 * 4, 180), { width: 60, height: 40 });
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+    return image.getSize();
+  });
+  await state('message'); await page.getByText('Picture copied').waitFor(); await state('idle');
+  await copy('text after the picture'); await state('message'); await state('idle');
   await page.mouse.move(250, 20); await state('open');
+  await page.click('nav [data-tab=clipboard]');
+  await page.click('#list li:has(.thumb) .text'); await state('message');
+  assert.deepEqual(await app.evaluate(async ({ clipboard, nativeImage }) => {
+    const [item] = await clipboard.read();
+    return nativeImage.createFromBuffer(Buffer.from(await (await item.getType('image/png')).arrayBuffer())).getSize();
+  }), picture, 'a picture can be copied again');
+  await page.mouse.move(250, 290); await state('idle');
+  await page.mouse.move(250, 20); await state('open');
+  await page.locator('#list li:has(.thumb)').hover(); await page.locator('#list li:has(.thumb)').getByTitle('Remove').click();
+  await page.locator('#list li', { hasText: 'text after the picture' }).hover(); await page.locator('#list li', { hasText: 'text after the picture' }).getByTitle('Remove').click();
+  await page.waitForFunction(() => document.querySelectorAll('#list li').length === 4);
+  await page.click('nav [data-tab=overview]');
   await shot('3-home');
   await page.click('nav [data-tab=clipboard]');
   // Text copied before the app started may be listed too, so look at the newest four.

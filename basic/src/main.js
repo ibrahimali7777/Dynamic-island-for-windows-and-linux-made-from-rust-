@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const { app, BrowserWindow, ClipboardItem, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, session, shell } = require('electron');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -11,6 +12,9 @@ const { Usage } = require('./usage');
 const { media } = require('./media');
 const { Chat } = require('./chat');
 const { pictureBehind } = require('./desktop');
+const { Song } = require('./song');
+const { Volume, watchPower } = require('./levels');
+const { Alerts } = require('./alerts');
 const { createWatch } = require('./clipboard-watch');
 
 const clipboardReady = createWatch();
@@ -23,6 +27,8 @@ const PANEL = { width: 460, height: 256 }; // the open panel in style.css, with 
 const SHORTCUT = 'Control+Shift+Space';
 const STARTUP = 'Dynamic Island'; // its name in the list of apps that start with Windows
 const POLL_MS = 100;
+const CARE_MS = 1500; // how often it makes sure that it is still where it belongs
+const MAX_SIDE = 12_000; // of a copied picture, in pixels
 const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href;
 // Password managers add these formats to copies that must not be recorded.
 const PRIVATE_FORMATS = [
@@ -66,6 +72,15 @@ let panelOpen = false;
 let quitting = false;
 let chat;
 let coverChecked = 0;
+let lastPicture = ''; // tells it apart from the next one
+let ownPicture = false; // the next picture is one it copied itself
+let doubts = 0; // checks in a row that found something wrong
+let repairs = 0; // of the strip, since the screens last changed
+let settling = [];
+const send = (name, value) => { if (alive()) win.webContents.send(name, value); };
+const song = new Song((now) => send('song', now));
+const volume = new Volume((level) => send('level', level));
+const alerts = new Alerts((alert) => send('alert', alert));
 const usage = new Usage();
 const timers = [];
 // Events can still arrive while quitting, after the window is gone.
@@ -77,15 +92,22 @@ function save() {
 }
 
 // `position` runs from 0 (far left) to 1 (far right); 0.5 is the centre.
-function place() {
+function wanted() {
   const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
   const w = Math.min(WIDTH, width);
-  win.setBounds({
+  return {
     x: Math.round(x + (width - w) * saved.position),
     y: y + stripTop,
     width: w,
     height: Math.min(HEIGHT, height),
-  });
+  };
+}
+const place = () => win.setBounds(wanted());
+
+// The whole main screen in real pixels.
+function wholeScreen() {
+  const { bounds, scaleFactor } = screen.getPrimaryDisplay();
+  return { left: 0, top: 0, right: Math.round(bounds.width * scaleFactor), bottom: Math.round(bounds.height * scaleFactor) };
 }
 
 function layout() {
@@ -124,6 +146,48 @@ function updateVisibility() {
   else win.showInactive();
 }
 
+// A screen was added, removed or changed, or the PC woke up. Windows rearranges things
+// for a while after that and can forget the strip, the place and the size, so everything
+// is set again now and a few times later.
+function settle() {
+  if (!alive()) return;
+  settling.forEach(clearTimeout);
+  repairs = 0;
+  const again = () => {
+    if (!alive()) return;
+    strip.renew();
+    layout();
+    win.setAlwaysOnTop(true, 'screen-saver');
+    hiddenByFullscreen = aside.fullscreen(wholeScreen());
+    updateVisibility();
+  };
+  again();
+  settling = [400, 1500, 4000].map((ms) => setTimeout(() => { again(); send('desktop'); }, ms));
+}
+
+// Windows does not always say when a full-screen app is gone, moves windows around when
+// screens or desktops change, and may leave one behind. So look now and then, and only
+// act when the same thing is wrong twice in a row.
+function care() {
+  if (!alive() || drag || panelOpen || process.platform !== 'win32') return;
+  const own = Number(win.getNativeWindowHandle().readBigUInt64LE());
+  const at = win.getBounds();
+  const goal = wanted();
+  const { workArea, scaleFactor, bounds } = screen.getPrimaryDisplay();
+  const stuck = hiddenByFullscreen && !aside.fullscreen(wholeScreen());
+  const gone = !hiddenByFullscreen && (!win.isVisible() || aside.cloaked(own) || aside.buried(own));
+  const astray = ['x', 'y', 'width', 'height'].some((k) => Math.abs(at[k] - goal[k]) > 2);
+  const lost = !hiddenByFullscreen && repairs < 5 && strip.lost((workArea.y - bounds.y) * scaleFactor);
+  if (!(stuck || gone || astray || lost)) { doubts = 0; return; }
+  if (++doubts < 2) return;
+  doubts = 0;
+  if (lost) { repairs++; strip.renew(true); }
+  if (stuck) hiddenByFullscreen = false;
+  if (gone) { win.hide(); win.setAlwaysOnTop(false); win.setAlwaysOnTop(true, 'screen-saver'); }
+  layout();
+  updateVisibility();
+}
+
 function setClosed(value) {
   closed = value;
   layout();
@@ -141,6 +205,8 @@ async function checkClipboard() {
   checking = true;
   try {
     const text = await clipboard.readText();
+    if (!text) { await checkPicture(); return; }
+    lastPicture = '';
     if (text === lastText) return;
     const isPrivate = (await Promise.all(PRIVATE_FORMATS.map((f) => clipboard.has(f)))).includes(true);
     lastText = text;
@@ -153,6 +219,25 @@ async function checkClipboard() {
   } finally {
     checking = false;
   }
+}
+
+// A copied picture, such as a screenshot.
+async function checkPicture() {
+  const [item] = await clipboard.read();
+  if (!item?.types.includes('image/png')) return;
+  lastText = '';
+  if (paused || (await Promise.all(PRIVATE_FORMATS.map((f) => clipboard.has(f)))).includes(true)) return;
+  const png = Buffer.from(await (await item.getType('image/png')).arrayBuffer());
+  const mark = createHash('sha256').update(png).digest('hex');
+  if (mark === lastPicture) return;
+  lastPicture = mark;
+  if (ownPicture) { ownPicture = false; return; }
+  const image = nativeImage.createFromBuffer(png);
+  const { width, height } = image.getSize();
+  if (!alive() || !width || !height || Math.max(width, height) > MAX_SIDE) return;
+  const small = Math.min(1, 96 / Math.min(width, height));
+  const thumb = image.resize({ width: Math.max(1, Math.round(width * small)), height: Math.max(1, Math.round(height * small)), quality: 'good' }).toPNG();
+  if (history.addPicture({ png, thumb, width, height })) send('copied', true);
 }
 
 // Tells the page where the mouse is, so it can open and close the island.
@@ -243,10 +328,25 @@ const handle = (name, fn) => ipcMain.handle(name, (e, ...args) => {
 });
 const listen = (name, fn) => ipcMain.on(name, (e, ...args) => { if (trusted(e)) fn(...args); });
 
+// Only what is chosen in Settings is looked at.
+function watchNews() {
+  song.set(saved.songs);
+  volume.set(saved.levels);
+  alerts.set(saved.alerts);
+}
+
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, pace: saved.pace, startup: startup() }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, pace: saved.pace, startup: startup(), songs: saved.songs, levels: saved.levels, alerts: saved.alerts, song: song.now }));
   handle('usage', () => usage.read());
   listen('media', (name) => media(name));
+  handle('cover', () => song.cover());
+  handle('picture', (id) => history.get(id)?.thumb ?? null);
+  handle('option', (name, on) => {
+    if (!['songs', 'levels', 'alerts'].includes(name)) return;
+    saved[name] = Boolean(on);
+    watchNews();
+    save();
+  });
   handle('power', (value) => {
     if (value !== 'low' && value !== 'high') return;
     saved.power = value;
@@ -289,6 +389,12 @@ function handleMessages() {
   handle('copy', async (id) => {
     const item = history.get(id);
     if (!item) return false;
+    if (item.png) {
+      ownPicture = true;
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([item.png], { type: 'image/png' }) })]);
+      history.addPicture(item);
+      return true;
+    }
     lastText = item.text;
     await clipboard.writeText(item.text);
     history.add(item.text);
@@ -370,14 +476,15 @@ app.whenReady().then(() => {
   strip = new Strip(win, {
     onMoved: layout,
     onFullscreen: (on) => { hiddenByFullscreen = on; updateVisibility(); },
-    onShellRestart: layout,
+    onShellRestart: settle,
   });
   aside = new Aside(panelZone);
   layout();
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', updateVisibility);
   win.webContents.once('did-finish-load', () => {
-    timers.push(setInterval(checkClipboard, POLL_MS));
+    timers.push(setInterval(checkClipboard, POLL_MS), setInterval(care, CARE_MS));
+    watchNews();
     trackCursor();
   });
 
@@ -387,11 +494,22 @@ app.whenReady().then(() => {
   }
   screen.on('display-metrics-changed', (_e, _display, changed) => {
     // Reserving the strip changes the work area itself; ignore that echo.
-    if (changed.some((c) => c !== 'workArea')) layout();
+    if (changed.some((c) => c !== 'workArea')) settle();
   });
   screen.on('display-metrics-changed', () => { if (alive()) win.webContents.send('desktop'); });
-  screen.on('display-added', layout);
-  screen.on('display-removed', layout);
+  screen.on('display-added', settle);
+  screen.on('display-removed', settle);
+  for (const news of ['resume', 'unlock-screen']) powerMonitor.on(news, settle);
+  watchPower(win, { onScreenOn: settle, onBrightness: (level) => { if (saved.levels) send('level', level); } });
+  if (process.platform === 'win32') {
+    // A new wallpaper, or a desktop with another one.
+    let wallpaper;
+    win.hookWindowMessage(0x1a, (what) => {
+      if (what.readUInt32LE() !== 0x14) return;
+      clearTimeout(wallpaper);
+      wallpaper = setTimeout(() => send('desktop'), 1200);
+    });
+  }
   // Closing leaves the small notch. "Quit" is in the menu of its icon near the clock.
   win.on('query-session-end', () => { quitting = true; });
   win.on('close', (e) => {
@@ -402,6 +520,9 @@ app.whenReady().then(() => {
   });
   win.on('closed', () => {
     timers.forEach(clearInterval);
+    song.set(false);
+    volume.set(false);
+    alerts.set(false);
     // Normally gone long before this; it makes sure nothing can keep the app alive.
     setTimeout(() => app.exit(0), 1500).unref();
   });

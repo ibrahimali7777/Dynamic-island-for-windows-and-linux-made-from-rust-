@@ -69,17 +69,17 @@ fn number(v: &Value) -> i64 {
     v.as_f64().map_or(0, |n| n.max(0.0) as i64)
 }
 
-fn text(v: &Value) -> &str {
+pub(crate) fn text(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 
-fn folder_name(path: &Value) -> Option<String> {
+pub(crate) fn folder_name(path: &Value) -> Option<String> {
     let path = path.as_str().filter(|p| !p.is_empty())?;
     Some(path.split(['/', '\\']).rfind(|p| !p.is_empty()).unwrap_or("").to_owned())
 }
 
 /// Seconds since 1970 of a time like `2026-06-10T11:30:00.123Z`; both programs write it in UTC.
-fn seconds(v: &Value) -> f64 {
+pub(crate) fn seconds(v: &Value) -> f64 {
     let t = text(v);
     let part = |from: usize, to: usize| t.get(from..to).and_then(|p| p.parse::<i64>().ok());
     let (Some(y), Some(m), Some(d), Some(h), Some(min), Some(s)) =
@@ -258,6 +258,11 @@ fn find_logs(folder: &Path, depth: u32, oldest: f64, found: &mut Vec<(PathBuf, u
     }
 }
 
+/// Where a program keeps its files, unless the user chose another place.
+pub(crate) fn place(home: &Path, variable: &str, name: &str) -> PathBuf {
+    std::env::var_os(variable).filter(|v| !v.is_empty()).map_or_else(|| home.join(name), PathBuf::from)
+}
+
 struct Source {
     name: &'static str,
     folder: PathBuf,
@@ -273,10 +278,9 @@ pub struct Usage {
 
 impl Usage {
     pub fn new(home: &Path) -> Self {
-        let place = |variable: &str, name: &str| std::env::var_os(variable).filter(|v| !v.is_empty()).map_or_else(|| home.join(name), PathBuf::from);
         let sources = vec![
-            Source { name: "Claude Code", folder: place("CLAUDE_CONFIG_DIR", ".claude").join("projects"), read: Log::read_claude, logs: HashMap::new() },
-            Source { name: "Codex", folder: place("CODEX_HOME", ".codex").join("sessions"), read: Log::read_codex, logs: HashMap::new() },
+            Source { name: "Claude Code", folder: place(home, "CLAUDE_CONFIG_DIR", ".claude").join("projects"), read: Log::read_claude, logs: HashMap::new() },
+            Source { name: "Codex", folder: place(home, "CODEX_HOME", ".codex").join("sessions"), read: Log::read_codex, logs: HashMap::new() },
         ];
         Self { sources, claude_limits: vec![] }
     }

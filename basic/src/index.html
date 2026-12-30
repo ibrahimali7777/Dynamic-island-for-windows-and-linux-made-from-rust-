@@ -14,23 +14,40 @@
     <div class="skin" data-for="idle"><canvas class="glass"></canvas></div>
     <div class="skin" data-for="live"><canvas class="glass"></canvas></div>
     <div class="skin" data-for="message"><canvas class="glass"></canvas></div>
+    <div class="skin" data-for="wide"><canvas class="glass"></canvas></div>
+    <div class="skin" data-for="card"><canvas class="glass"></canvas></div>
     <div class="skin" data-for="open"><canvas class="glass"></canvas></div>
     <header id="bar">
       <svg id="check" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path d="M6 10.4l2.8 2.8L14 7.6"/></svg>
       <span id="message" role="status"></span>
       <svg id="live-ring" class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="progress" cx="10" cy="10" r="8" pathLength="100"/></svg>
+      <canvas id="song-cover" class="cover" width="96" height="96" aria-hidden="true"></canvas>
       <span id="live-time"></span>
+      <span id="song-beat" class="beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span id="wide" role="status">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path/></svg>
+        <span id="wide-text"></span>
+        <span class="track" id="wide-track"><i></i></span>
+        <b id="wide-value"></b>
+        <span id="cell" aria-hidden="true"><i></i></span>
+      </span>
+      <span id="card" role="status">
+        <span id="card-art"><canvas id="card-cover" class="cover" width="96" height="96" aria-hidden="true"></canvas><span class="figure" aria-hidden="true"></span></span>
+        <span class="words"><b id="card-title"></b><small id="card-about"></small></span>
+        <span id="card-beat" class="beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </span>
     </header>
 
+    <svg width="0" height="0" id="inks" aria-hidden="true"><linearGradient id="frost-overview" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".97"/><stop offset="1" stop-color="#7dbcff" stop-opacity=".72"/></linearGradient><linearGradient id="frost-clipboard" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".97"/><stop offset="1" stop-color="#62e3cb" stop-opacity=".72"/></linearGradient><linearGradient id="frost-chat" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".97"/><stop offset="1" stop-color="#ab94ff" stop-opacity=".72"/></linearGradient><linearGradient id="frost-folders" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".97"/><stop offset="1" stop-color="#ffc65a" stop-opacity=".72"/></linearGradient><linearGradient id="frost-settings" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".97"/><stop offset="1" stop-color="#b9c4d8" stop-opacity=".72"/></linearGradient><linearGradient id="ink-overview" x2=".35" y2="1"><stop stop-color="#8fd0ff"/><stop offset="1" stop-color="#1668f2"/></linearGradient><linearGradient id="ink-clipboard" x2=".35" y2="1"><stop stop-color="#8af0dc"/><stop offset="1" stop-color="#0b9a86"/></linearGradient><linearGradient id="ink-chat" x2=".35" y2="1"><stop stop-color="#c3b2ff"/><stop offset="1" stop-color="#6b45ee"/></linearGradient><linearGradient id="ink-folders" x2=".35" y2="1"><stop stop-color="#ffdc86"/><stop offset="1" stop-color="#f29111"/></linearGradient><linearGradient id="ink-settings" x2=".35" y2="1"><stop stop-color="#dfe5f0"/><stop offset="1" stop-color="#7c869b"/></linearGradient></svg>
     <div id="panel" inert>
       <div id="top">
         <nav role="tablist" aria-label="Pages">
-          <button role="tab" data-tab="overview" data-also="note timer" aria-label="Home"><span class="app" data-name="Home"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.2 10 3.8l6.5 5.4V16a.8.8 0 0 1-.8.8h-3.5v-4.4H7.800v4.400H4.300a.8.8 0 0 1-.8-.8z"/></svg></span></button>
-          <button role="tab" data-tab="clipboard" aria-label="Clipboard"><span class="app" data-name="Clipboard"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.500h-2A1.2 1.2 0 0 0 4.3 5.700v10a1.2 1.2 0 0 0 1.2 1.200h9a1.2 1.2 0 0 0 1.2-1.200v-10a1.2 1.2 0 0 0-1.2-1.200h-2M7.5 3.200h5v2.800h-5zM7.5 10h5M7.5 13h3"/></svg></span></button>
+          <button role="tab" data-tab="overview" data-also="note timer" aria-label="Home"><span class="app" data-name="Home"><svg class="glyph back" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#ink-overview)"><circle cx="25.500" cy="11.500" r="6.800"/></g></svg><svg class="glyph front" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#frost-overview)" stroke="#fff" stroke-opacity=".7" stroke-width=".8"><path d="M15.900 8.300a3.100 3.100 0 0 1 4.200 0l8.700 8a1.900 1.900 0 0 1-1.300 3.300H27v6.400a3.700 3.700 0 0 1-3.700 3.700H12.700A3.700 3.700 0 0 1 9 26v-6.400h-.5a1.900 1.900 0 0 1-1.300-3.300z"/></g><g fill="#1257d6"><rect x="15.500" y="21.200" width="5" height="8.500" rx="2"/></g></svg></span></button>
+          <button role="tab" data-tab="clipboard" aria-label="Clipboard"><span class="app" data-name="Clipboard"><svg class="glyph back" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#ink-clipboard)"><rect x="13" y="6" width="15.500" height="19.500" rx="4.200" transform="rotate(8 20 16)"/></g></svg><svg class="glyph front" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#frost-clipboard)" stroke="#fff" stroke-opacity=".7" stroke-width=".8"><rect x="7.800" y="10" width="16.500" height="20" rx="4.200"/></g><g fill="#077564"><rect x="12" y="8.200" width="8" height="4" rx="2"/><rect x="11.300" y="17" width="9.500" height="2.200" rx="1.100"/><rect x="11.300" y="21.800" width="6.200" height="2.200" rx="1.100"/></g></svg></span></button>
           <button role="tab" data-tab="ai" aria-label="Claude Code"><span class="app" data-name="Claude Code"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M4.6 4.4h10.8v3.6h2.4v2.4h-2.4v4.8h-1.2v-2.4h-1.2v2.4h-1.2v-2.4h-3.6v2.4h-1.2v-2.4h-1.2v2.4h-1.2v-4.8h-2.4v-2.4h2.4zM7 6.68h1.2v1.56h-1.2zM11.8 6.68h1.2v1.56h-1.2z"/></svg></span></button>
-          <button role="tab" data-tab="chat" aria-label="Chat"><span class="app" data-name="Chat"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.600c4 0 7 2.5 7 5.900s-3 5.9-7 5.900c-.8 0-1.5-.1-2.2-.3L4.3 16.700l.7-3C3.8 12.6 3 11.1 3 9.500c0-3.4 3-5.9 7-5.900z"/></svg></span></button>
-          <button role="tab" data-tab="folders" aria-label="Folders"><span class="app" data-name="Folders"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1.2 1.2 0 0 1 1.2-1.200h3.600l1.7 1.900h6.300A1.2 1.2 0 0 1 17 7.900v6.700a1.2 1.2 0 0 1-1.2 1.200H4.200A1.2 1.2 0 0 1 3 14.600z"/></svg></span></button>
-          <button role="tab" data-tab="settings" aria-label="Settings"><span class="app" data-name="Settings"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.200h7M14 6.200h3M3 13.800h3M10 13.800h7M12 4.200a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 11.800a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></span></button>
+          <button role="tab" data-tab="chat" aria-label="Chat"><span class="app" data-name="Chat"><svg class="glyph back" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#ink-chat)"><path d="M17.500 6h7.200a6.800 6.800 0 0 1 3 12.900v2.700a1.200 1.200 0 0 1-2 .9l-3.200-2.900h-5a6.800 6.800 0 0 1 0-13.600z"/></g></svg><svg class="glyph front" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#frost-chat)" stroke="#fff" stroke-opacity=".7" stroke-width=".8"><path d="M12.700 11.500h9.200a7 7 0 0 1 0 14h-4.700l-4.300 4a1.300 1.300 0 0 1-2.200-1v-3.300a7 7 0 0 1 2-13.700z"/></g><g fill="#5430cf"><circle cx="12.900" cy="18.500" r="1.600"/><circle cx="17.300" cy="18.500" r="1.600"/><circle cx="21.700" cy="18.500" r="1.600"/></g></svg></span></button>
+          <button role="tab" data-tab="folders" aria-label="Folders"><span class="app" data-name="Folders"><svg class="glyph back" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#ink-folders)"><path d="M7.500 11.300A3.300 3.300 0 0 1 10.800 8h4.500c.9 0 1.700.3 2.300 1l1.500 1.600h6.100a3.300 3.300 0 0 1 3.300 3.300V25h-21z"/></g></svg><svg class="glyph front" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#frost-folders)" stroke="#fff" stroke-opacity=".7" stroke-width=".8"><rect x="5.800" y="15" width="24.400" height="14" rx="4"/></g><g fill="#b8650a"><rect x="14" y="23.400" width="8" height="2.300" rx="1.150"/></g></svg></span></button>
+          <button role="tab" data-tab="settings" aria-label="Settings"><span class="app" data-name="Settings"><svg class="glyph back" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#ink-settings)"><circle cx="18" cy="18" r="8.200" fill="none" stroke="url(#ink-settings)" stroke-width="5.400"/><circle cx="18" cy="18" r="11.300" fill="none" stroke="url(#ink-settings)" stroke-width="3.800" stroke-dasharray="4.700 4.175" stroke-dashoffset="2.350"/></g></svg><svg class="glyph front" viewBox="0 0 36 36" aria-hidden="true"><g fill="url(#frost-settings)" stroke="#fff" stroke-opacity=".7" stroke-width=".8"><circle cx="18" cy="18" r="7.200"/></g><g fill="#5d667b"><circle cx="18" cy="18" r="2.500"/></g></svg></span></button>
         </nav>
         <span id="battery" hidden></span>
         <span id="clock"></span>
@@ -53,7 +70,7 @@
           <span class="label">Last copied</span>
           <ul id="recent-list"></ul>
           <p id="recent-empty">Copy some text and it will appear here.</p>
-          <div id="media" role="group" aria-label="Music and video"><button data-media="previous" aria-label="Previous" title="Previous"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 5v10l-7-5zM5.5 5v10"/></svg></button><button data-media="play" aria-label="Play or pause" title="Play or pause"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 5v10l7-5zM13.5 5v10M16.5 5v10"/></svg></button><button data-media="next" aria-label="Next" title="Next"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5v10l7-5zM14.5 5v10"/></svg></button><button data-media="quieter" aria-label="Quieter" title="Quieter"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.500l3.5 3V5L6.5 8zM13 10h4"/></svg></button><button data-media="louder" aria-label="Louder" title="Louder"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.500l3.5 3V5L6.5 8zM13 10h4M15 8v4"/></svg></button></div>
+          <div id="media" role="group" aria-label="Music and video"><div id="song" hidden><canvas id="now-cover" class="cover" width="96" height="96" aria-hidden="true"></canvas><span class="words"><b id="now-title"></b><small id="now-artist"></small></span></div><button data-media="previous" aria-label="Previous" title="Previous"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 5v10l-7-5zM5.5 5v10"/></svg></button><button data-media="play" aria-label="Play or pause" title="Play or pause"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 5v10l7-5zM13.5 5v10M16.5 5v10"/></svg></button><button data-media="next" aria-label="Next" title="Next"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5v10l7-5zM14.5 5v10"/></svg></button><button data-media="quieter" aria-label="Quieter" title="Quieter"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.500l3.5 3V5L6.5 8zM13 10h4"/></svg></button><button data-media="louder" aria-label="Louder" title="Louder"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.500l3.5 3V5L6.5 8zM13 10h4M15 8v4"/></svg></button></div>
         </div>
       </section>
 
@@ -151,7 +168,10 @@
         <label class="setting">Keep windows below the island<input type="checkbox" role="switch" id="keep-clear"></label>
         <label class="setting">Move windows aside when it opens<input type="checkbox" role="switch" id="move-aside"></label>
         <label class="setting" id="auto-hide-row">Hide at the top until I point there<input type="checkbox" role="switch" id="auto-hide"></label>
-        <label class="setting">Save what I copy<input type="checkbox" role="switch" id="recording"></label>
+        <label class="setting">Show the song that is playing<input type="checkbox" role="switch" id="songs"></label>
+        <label class="setting">Show volume and brightness<input type="checkbox" role="switch" id="levels"></label>
+        <label class="setting">Tell me when Claude Code is done<input type="checkbox" role="switch" id="alerts"></label>
+        <label class="setting">Save what I copy, pictures too<input type="checkbox" role="switch" id="recording"></label>
         <label class="setting" id="startup-row">Start with Windows<input type="checkbox" role="switch" id="startup"></label>
         <div class="row">
           <button id="centre">Move to centre</button>

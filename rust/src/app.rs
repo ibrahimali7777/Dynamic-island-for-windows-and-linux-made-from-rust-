@@ -1,4 +1,6 @@
-use crate::win::{self, Aside, Event, Strip};
+use crate::now::{Level, News, Now, Song};
+use crate::picture;
+use crate::win::{self, Aside, Clip, Event, Strip};
 use island_core::{Chat, History, Limit, Preview, Reply, Tool, Usage, MAX_CHARS};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -34,6 +36,9 @@ struct Saved {
     keep_clear: bool,
     move_aside: bool,
     auto_hide: bool,
+    songs: bool,
+    levels: bool,
+    alerts: bool,
     limits: Vec<Limit>,
     folders: Option<Vec<PathBuf>>,
     power: Option<Power>, // None until chosen
@@ -61,7 +66,7 @@ enum Power {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, limits: vec![], folders: None, power: None, pace: Pace::Normal }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, songs: true, levels: true, alerts: true, limits: vec![], folders: None, power: None, pace: Pace::Normal }
     }
 }
 
@@ -72,11 +77,14 @@ struct Island {
     history: History,
     paused: bool,
     own_copy: Option<String>,
+    own_picture: bool, // the next picture is one it copied itself
     strip: Strip,
     strip_top: i32,
     drag: Option<(i32, f64)>,
     closed: bool, // to the background: only the small notch stays
     hidden_by_fullscreen: bool,
+    doubts: u32, // checks in a row that found something wrong
+    repairs: u32, // of the strip, since the screens last changed
     previous_window: usize,
     events: Sender<Event>,
 }
@@ -113,6 +121,9 @@ impl Island {
             saved,
             paused: false,
             own_copy: None,
+            own_picture: false,
+            doubts: 0,
+            repairs: 0,
             strip: Strip::default(),
             strip_top: 0,
             drag: None,
@@ -136,18 +147,65 @@ impl Island {
         }
     }
 
-    fn place(&self, window: HWND) {
-        let (screen, scale) = (win::screen(), win::scale(window));
+    /// Where the window belongs: x, y, width and height.
+    fn wanted(&self) -> [i32; 4] {
+        let (screen, scale) = (win::screen(), win::screen_scale());
         let screen_width = screen.right - screen.left;
         let width = ((WIDTH * scale).round() as i32).min(screen_width);
         let height = ((HEIGHT * scale).round() as i32).min(screen.bottom - screen.top);
         let x = screen.left + (f64::from(screen_width - width) * self.saved.position).round() as i32;
-        win::place(window, x, self.strip_top, width, height);
+        [x, self.strip_top, width, height]
+    }
+
+    fn place(&self, window: HWND) {
+        let [x, y, width, height] = self.wanted();
+        win::place(window, x, y, width, height);
+    }
+
+    /// Sets everything again, because Windows can forget it when screens change.
+    fn again(&mut self, window: HWND) {
+        self.strip.renew();
+        self.layout(window);
+        self.hidden_by_fullscreen = win::fullscreen();
+        self.update_visibility(window);
+    }
+
+    /// Windows does not always say when a full-screen app is gone, moves windows around
+    /// when screens or desktops change, and may leave one behind. So look now and then,
+    /// and only act when the same thing is wrong twice in a row.
+    fn care(&mut self, window: HWND) {
+        let at = win::rect(window);
+        let found = [at.left, at.top, at.right - at.left, at.bottom - at.top];
+        let stuck = self.hidden_by_fullscreen && !win::fullscreen();
+        let gone = !self.hidden_by_fullscreen && win::gone(window);
+        let astray = self.wanted().iter().zip(found).any(|(wanted, found)| (wanted - found).abs() > 2);
+        let lost = !self.hidden_by_fullscreen && self.repairs < 5 && self.strip.lost();
+        if self.drag.is_some() || !(stuck || gone || astray || lost) {
+            self.doubts = 0;
+            return;
+        }
+        self.doubts += 1;
+        if self.doubts < 2 {
+            return;
+        }
+        self.doubts = 0;
+        if lost {
+            self.repairs += 1;
+            self.strip.release(window); // it has to be registered anew
+        }
+        if stuck {
+            self.hidden_by_fullscreen = false;
+        }
+        if gone {
+            win::show(window, false);
+        }
+        self.layout(window);
+        self.update_visibility(window);
     }
 
     fn layout(&mut self, window: HWND) {
         if self.saved.keep_clear && !self.saved.auto_hide && !self.closed {
-            let height = (STRIP * win::scale(window)).round() as i32;
+            let height = (STRIP * win::screen_scale()).round() as i32;
             self.strip_top = self.strip.reserve(window, win::screen(), height);
         } else {
             self.strip.listen(window);
@@ -183,11 +241,15 @@ struct PageState {
     power: Option<Power>,
     pace: Pace,
     startup: bool,
+    songs: bool,
+    levels: bool,
+    alerts: bool,
+    song: Option<Song>,
 }
 
 /// The page asks for this first, so it is running and the quick-start pill can go.
 #[tauri::command]
-fn state(island: Shared) -> PageState {
+fn state(island: Shared, now: State<Now>) -> PageState {
     win::end_splash();
     let island = lock(&island);
     PageState {
@@ -199,6 +261,10 @@ fn state(island: Shared) -> PageState {
         pace: island.saved.pace,
         auto_hide: island.saved.auto_hide,
         startup: win::starts_with_windows(),
+        songs: island.saved.songs,
+        levels: island.saved.levels,
+        alerts: island.saved.alerts,
+        song: now.song(),
     }
 }
 
@@ -210,6 +276,15 @@ fn search(island: Shared, query: String) -> Vec<Preview> {
 #[tauri::command]
 fn copy(window: WebviewWindow, island: Shared, id: u32) -> bool {
     let mut island = lock(&island);
+    if let Some(picture) = island.history.picture(id).cloned() {
+        let Some(bitmap) = picture::to_bitmap(&picture.png) else { return false };
+        let done = hwnd(&window).is_some_and(|hwnd| win::write_picture(hwnd, &picture.png, &bitmap).is_ok());
+        if done {
+            island.own_picture = true;
+            island.history.add_picture(picture);
+        }
+        return done;
+    }
     let (Some(hwnd), Some(text)) = (hwnd(&window), island.history.text(id).map(str::to_owned)) else {
         return false;
     };
@@ -220,6 +295,31 @@ fn copy(window: WebviewWindow, island: Shared, id: u32) -> bool {
     island.own_copy = Some(text.clone());
     island.history.add(text);
     true
+}
+
+/// The tiny picture for the list.
+#[tauri::command]
+fn picture(island: Shared, id: u32) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(lock(&island).history.picture(id).map(|p| p.thumb.clone()).unwrap_or_default())
+}
+
+/// The picture of the song that is playing.
+#[tauri::command(async)]
+fn cover(now: State<Now>) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(now.cover().unwrap_or_default())
+}
+
+#[tauri::command]
+fn set_option(island: Shared, now: State<Now>, name: &str, on: bool) {
+    let mut island = lock(&island);
+    match name {
+        "songs" => island.saved.songs = on,
+        "levels" => island.saved.levels = on,
+        "alerts" => island.saved.alerts = on,
+        _ => return,
+    }
+    now.set(name, on);
+    island.save();
 }
 
 #[tauri::command]
@@ -482,7 +582,7 @@ fn drag_move(window: WebviewWindow, island: Shared) {
     let mut island = lock(&island);
     let (Some((from, position)), Some(hwnd)) = (island.drag, hwnd(&window)) else { return };
     let screen = win::screen();
-    let room = f64::from(screen.right - screen.left) - WIDTH * win::scale(hwnd);
+    let room = f64::from(screen.right - screen.left) - WIDTH * win::screen_scale();
     if room > 0.0 {
         island.saved.position = (position + f64::from(win::cursor().x - from) / room).clamp(0.0, 1.0);
         island.place(hwnd);
@@ -552,7 +652,19 @@ fn on_event(app: &AppHandle, event: Event) {
     let mut island = lock(&state);
     match event {
         Event::Clipboard => match win::read_clipboard(MAX_CHARS) {
-            Ok(Some(text)) => {
+            Ok(Some(Clip::Picture(copied))) => {
+                if !std::mem::take(&mut island.own_picture) && !island.paused {
+                    let app = app.clone();
+                    // A big one takes a moment to finish.
+                    thread::spawn(move || {
+                        let Some(picture) = picture::finish(copied) else { return };
+                        if lock(&app.state::<Mutex<Island>>()).history.add_picture(picture) {
+                            let _ = app.emit("copied", (true,));
+                        }
+                    });
+                }
+            }
+            Ok(Some(Clip::Text(text))) => {
                 let own = island.own_copy.take().is_some_and(|t| t == text);
                 if !own && !island.paused && island.history.add(text) {
                     let _ = window.emit("copied", ());
@@ -580,7 +692,25 @@ fn on_event(app: &AppHandle, event: Event) {
         }
         Event::ShellRestarted => {
             island.strip.forget();
-            island.layout(hwnd);
+            island.repairs = 0;
+            island.again(hwnd);
+        }
+        Event::Settle => {
+            island.repairs = 0;
+            island.again(hwnd);
+        }
+        Event::Again => {
+            island.again(hwnd);
+            let _ = window.emit("desktop", ());
+        }
+        Event::Care => island.care(hwnd),
+        Event::Wallpaper => {
+            let _ = window.emit("desktop", ());
+        }
+        Event::Brightness(value) => {
+            if app.state::<Now>().levels() {
+                let _ = window.emit("level", (Level { kind: "brightness", value, muted: false },));
+            }
         }
         Event::Open(_) => {} // handled by `watch`
         Event::Show => island.set_closed(&window, hwnd, false),
@@ -614,6 +744,9 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let mut is_open = false;
     let mut cover_at = Instant::now();
     let mut covered = false;
+    const CARE: Duration = Duration::from_millis(1500);
+    let mut care_at = Instant::now() + CARE;
+    let mut later: Vec<(Instant, fn() -> Event)> = vec![]; // events to pass on in a moment
     let mut catching = false; // the mouse is on the closed island, which takes its clicks
     let send = |event| {
         let handle = app.clone();
@@ -624,6 +757,20 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok(Event::Clipboard) => read_at = Some(Instant::now() + CLIPBOARD_QUIET),
             Ok(Event::Open(open)) => is_open = open,
+            Ok(Event::Wallpaper) => {
+                later.push((Instant::now() + Duration::from_millis(1200), || Event::Wallpaper));
+            }
+            Ok(event @ (Event::Settle | Event::ShellRestarted)) => {
+                // Explorer needs a moment before it listens again.
+                let first = if event == Event::Settle { 0 } else { 500 };
+                later.clear();
+                if first == 0 {
+                    send(event);
+                } else {
+                    later.push((Instant::now() + Duration::from_millis(first), || Event::ShellRestarted));
+                }
+                later.extend([400, 1500, 4000].map(|ms| (Instant::now() + Duration::from_millis(first + ms), (|| Event::Again) as fn() -> Event)));
+            }
             Ok(event) => send(event),
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
@@ -636,6 +783,17 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
             continue;
         }
         next = Instant::now() + tick;
+        later.retain(|(at, event)| {
+            let due = *at <= Instant::now();
+            if due {
+                send(event());
+            }
+            !due
+        });
+        if !is_open && care_at <= Instant::now() {
+            care_at = Instant::now() + CARE;
+            send(Event::Care);
+        }
         let Some(b) = win::bounds(hwnd) else { continue };
         // The island slides up while another window is behind it, so tabs stay visible.
         // Nothing is known while windows are out of the way, because they will come back.
@@ -736,6 +894,19 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(usage));
     app.manage(Mutex::new(island));
     app.manage(Chat::new(&folder, &home));
+    let page = app.handle().clone();
+    let on = {
+        let state = app.state::<Mutex<Island>>();
+        let island = lock(&state);
+        [island.saved.songs, island.saved.levels, island.saved.alerts]
+    };
+    app.manage(Now::new(home, on, move |news| {
+        let _ = match news {
+            News::Song(song) => page.emit("song", (song,)),
+            News::Level(level) => page.emit("level", (level,)),
+            News::Alert(alert) => page.emit("alert", (alert,)),
+        };
+    }));
 
     let window = WebviewWindowBuilder::new(app, "island", WebviewUrl::default())
         .title("Dynamic Island")
@@ -774,7 +945,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_keep_clear, set_move_aside, set_power, set_pace, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
-            set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest
+            set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest,
+            picture, cover, set_option
         ])
         // Closing leaves the small notch. "Quit" is in the menu of its icon near the clock.
         .on_window_event(|window, event| {

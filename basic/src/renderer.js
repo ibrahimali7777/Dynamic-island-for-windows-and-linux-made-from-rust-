@@ -3,8 +3,8 @@ const el = $('island');
 
 /* ---------- Island shape ---------- */
 let open = false;
-let message = '';
-let messageTimer;
+let news = null; // what shows for a moment: { shape, tab }
+let newsTimer;
 let hoverTimer;
 let dragging = false;
 let hovering = false;
@@ -12,17 +12,19 @@ let autoHide = false;
 let pace = 1; // how long movements take, 1 is normal
 let closed = false; // to the background
 let covered = false;
+let song = null; // { title, artist, playing, cover }
 
 function render() {
   const live = timer.running;
-  const state = open ? 'open' : message ? 'message' : live ? 'live' : 'idle';
+  const state = open ? 'open' : news ? news.shape : song?.playing ? 'song' : live ? 'live' : 'idle';
   el.dataset.state = state;
-  $('message').textContent = message;
-  const split = state === 'message' && live;
+  // Its own bubble keeps the timer in sight.
+  const split = live && Boolean(PANE[state]) && Boolean(news) && !open;
+  if (split) $('bubble').style.setProperty('--half', `${PANE[state][0] / 2}px`);
   $('bubble').classList.toggle('split', split);
   el.classList.toggle('split', split);
   document.body.classList.toggle('live', live);
-  document.body.classList.toggle('out', state === 'open' || state === 'message');
+  document.body.classList.toggle('out', open || Boolean(news));
   $('panel').inert = !open;
   watchUsage();
 }
@@ -31,6 +33,7 @@ function setOpen(value) {
   clearTimeout(hoverTimer);
   if (open === value) return;
   open = value;
+  if (open && news?.tab) showTab(news.tab);
   island.panelOpen(open); // other windows glide aside together with it
   if (!open) {
     document.activeElement?.blur();
@@ -44,11 +47,24 @@ function setOpen(value) {
   render();
 }
 
-function flash(text, ms = 1400) {
-  clearTimeout(messageTimer);
-  message = text;
+// Shows something for a moment, in one of the shapes.
+function tell(what, ms) {
+  clearTimeout(newsTimer);
+  news = what;
   render();
-  messageTimer = setTimeout(() => { message = ''; render(); }, ms);
+  newsTimer = setTimeout(() => { news = null; render(); }, ms);
+}
+
+function flash(text, ms = 1400) {
+  $('message').textContent = text;
+  tell({ shape: 'message' }, ms);
+}
+
+// Starts an animation of CSS again.
+function again(node, name) {
+  node.classList.remove(name);
+  void node.offsetWidth;
+  node.classList.add(name);
 }
 
 const isTyping = () => document.hasFocus() && document.activeElement?.matches('input:not([type="checkbox"]), textarea');
@@ -115,7 +131,11 @@ island.onClosed?.((value) => {
 /* ---------- Glass ---------- */
 let lookedAt = -Infinity;
 let looking = false;
-const PANE = { idle: [108, 30, 15], live: [152, 30, 15], message: [168, 30, 15] };
+let lookAgain = false;
+// Width, height and radius of each shape in style.css, and how its corners bend:
+// 2 is a circle, for pills, and 4 is Apple's squircle.
+const PANE = { idle: [102, 30, 15, 2], live: [188, 30, 15, 2], song: [188, 30, 15, 2], message: [188, 30, 15, 2], wide: [204, 30, 15, 2], card: [304, 69, 34.5, 2] };
+const SQUIRCLE = globalThis.CSS?.supports('corner-shape', 'squircle') ? [32 * 1.6, 4] : [32, 2];
 
 // Gives back the memory that starting or drawing needed, once nothing moves any more.
 // Never while the mouse is on the island: then it has to react at once.
@@ -131,7 +151,9 @@ function rest(after = 5000) {
 // Redraws the glass when its picture of the desktop is older than `age`.
 async function lookBehind(age = 0, panelOnly = false) {
   const low = document.documentElement.classList.contains('low');
-  if (low || looking || !island.glass || performance.now() - lookedAt < age) return;
+  if (low || !island.glass || performance.now() - lookedAt < age) return;
+  // What is behind may have changed since the drawing began, so draw once more after it.
+  if (looking) { lookAgain ||= !age && !panelOnly; return; }
   looking = true;
   try {
     const data = await island.glass();
@@ -140,14 +162,16 @@ async function lookBehind(age = 0, panelOnly = false) {
     if (!behind) { el.classList.remove('lens'); return; }
     const panel = $('panel');
     for (const canvas of el.querySelectorAll(panelOnly ? '[data-for="open"] .glass' : '.glass')) {
-      const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, 28];
+      const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, ...SQUIRCLE];
       await Glass.draw(canvas, behind, ...pane, 14);
     }
+    el.style.setProperty('--cast', Glass.shadow(behind));
     if (!document.documentElement.classList.contains('low')) el.classList.add('lens');
   } catch (err) {
     console.warn('No glass:', err);
   } finally {
     looking = false;
+    if (lookAgain) { lookAgain = false; lookBehind(); }
     rest();
   }
 }
@@ -327,6 +351,7 @@ function iconButton(kind, label, onClick) {
 
 function copyRow(item) {
   const row = make('li', '');
+  if (item.picture) row.append(thumbnail(item.id));
   const text = make('button', 'text', item.preview);
   text.addEventListener('click', async () => {
     if (!(await island.copy(item.id))) return;
@@ -339,22 +364,44 @@ function copyRow(item) {
   return row;
 }
 
+// The small pictures are drawn once and kept, so the list does not blink.
+const thumbs = new Map();
+function thumbnail(id) {
+  const box = make('canvas', 'thumb');
+  if (!thumbs.has(id)) thumbs.set(id, island.picture(id).then((data) => decode(data)));
+  thumbs.get(id).then((image) => {
+    if (!image) return;
+    [box.width, box.height] = [image.width, image.height];
+    box.getContext('2d').drawImage(image, 0, 0);
+  });
+  return box;
+}
+
+// Turns the bytes of a picture file into a picture. Anything else gives null.
+async function decode(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data ?? 0);
+  if (!bytes.length) return null;
+  return createImageBitmap(new Blob([bytes])).catch(() => null);
+}
+
 async function refreshList() {
   const turn = ++searchCount;
   const query = $('search').value;
   const [items, all] = await Promise.all([island.search(query), island.search('')]);
   if (turn !== searchCount) return; // a newer search has started
+  for (const [id, image] of thumbs) if (!all.some((i) => i.id === id)) { thumbs.delete(id); image.then((i) => i?.close()); }
   $('list').replaceChildren(...items.map((item) => {
     const row = copyRow(item);
     const pin = iconButton('pin', item.pinned ? 'Unpin' : 'Pin', async () => { await island.pin(item.id); refreshList(); });
     pin.classList.toggle('pinned', item.pinned);
-    row.append(pin, iconButton('remove', 'Remove', async () => { await island.remove(item.id); refreshList(); }));
+    if (!item.picture) row.append(pin); // pictures are only kept until the app closes
+    row.append(iconButton('remove', 'Remove', async () => { await island.remove(item.id); refreshList(); }));
     return row;
   }));
   $('empty').hidden = items.length > 0;
-  $('empty').textContent = query.trim() ? 'Nothing matches your search.' : 'Copy some text and it will appear here.';
+  $('empty').textContent = query.trim() ? 'Nothing matches your search.' : 'Copy some text or a picture and it will appear here.';
   // Ids do not follow time once something is copied again, so use the list's own order.
-  $('recent-list').replaceChildren(...all.slice(0, 3).map(copyRow));
+  $('recent-list').replaceChildren(...all.slice(0, song ? 2 : 3).map(copyRow));
   $('recent-empty').hidden = all.length > 0;
 }
 
@@ -363,7 +410,7 @@ $('recent-list').classList.add('copies');
 $('search').addEventListener('input', refreshList);
 $('clear').addEventListener('click', async () => { await island.clear(); refreshList(); });
 // The lists are kept ready, so opening the panel has nothing to build.
-island.onCopied(() => { flash('Copied'); if (open) refreshList(); else setTimeout(refreshList, 600); });
+island.onCopied((picture) => { flash(picture ? 'Picture copied' : 'Copied'); if (open) refreshList(); else setTimeout(refreshList, 600); });
 
 /* ---------- Folders ---------- */
 async function refreshFolders() {
@@ -648,7 +695,113 @@ $('chat-new').addEventListener('click', () => {
 for (const button of document.querySelectorAll('[data-ask]')) button.addEventListener('click', () => ask(button.dataset.ask, true));
 $('open-claude').addEventListener('click', () => island.openClaude());
 
-/* ---------- Music and battery ---------- */
+/* ---------- The song that is playing ---------- */
+const covers = ['song-cover', 'card-cover', 'now-cover'].map($);
+let coverTurn = 0;
+
+// The strongest colour of the cover, light enough to be seen, for the moving bars.
+function strongest(context) {
+  const { data } = context.getImageData(0, 0, 96, 96);
+  const sum = [0, 0, 0];
+  let total = 1;
+  for (let i = 0; i < data.length; i += 64) {
+    const weight = (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2])) ** 2;
+    for (let c = 0; c < 3; c++) sum[c] += data[i + c] * weight;
+    total += weight;
+  }
+  const colour = sum.map((v) => v / total);
+  const top = Math.max(...colour);
+  return top < 12 ? '#fff' : `rgb(${colour.map((v) => Math.round(70 + (v / top) * 185)).join(' ')})`;
+}
+
+async function showCover(first = true) {
+  const turn = ++coverTurn;
+  const image = song?.cover ? await island.cover().then(decode, () => null) : null;
+  if (turn !== coverTurn) { image?.close(); return; }
+  if (image || first) for (const canvas of covers) {
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.clearRect(0, 0, 96, 96);
+    if (image) { // the middle of it, as a square
+      const side = Math.min(image.width, image.height);
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 96, 96);
+    } else { context.fillStyle = '#ffffffd9'; context.font = '600 52px sans-serif'; context.textAlign = 'center'; context.fillText('\u266A', 48, 66); }
+  }
+  if (image || first) el.style.setProperty('--song', image ? strongest(covers[0].getContext('2d')) : '#fff');
+  image?.close();
+}
+
+let coverTimer;
+function showSong(next) {
+  const last = song;
+  song = next ?? null;
+  const changed = Boolean(song) && (song.title !== last?.title || song.artist !== last?.artist);
+  document.body.classList.toggle('playing', Boolean(song?.playing));
+  $('song').hidden = !song;
+  $('media').classList.toggle('on', Boolean(song));
+  if (song) {
+    $('now-title').textContent = song.title;
+    $('now-artist').textContent = song.artist;
+  }
+  if (Boolean(song) !== Boolean(last)) refreshList(); // there is room for one row less
+  if (changed || (song && song.cover !== last?.cover)) {
+    clearTimeout(coverTimer);
+    showCover();
+    // Some apps send the new cover a little later than the name.
+    coverTimer = setTimeout(() => { if (song) showCover(false); }, 2500);
+  }
+  // Never over the tabs of another window, and not in the way of other news.
+  if (changed && song.playing && !open && !news && !covered) card('song', song.title, song.artist, 2800);
+  else render();
+}
+island.onSong?.(showSong);
+
+function card(kind, title, about, ms, tab) {
+  $('card').dataset.kind = kind;
+  $('card-title').textContent = title;
+  $('card-about').textContent = about;
+  tell({ shape: 'card', tab }, ms);
+}
+
+/* ---------- News from Claude Code and Codex ---------- */
+island.onAlert?.(({ tool, asks, title }) => {
+  if (open) return;
+  const claude = tool === 'Claude Code';
+  const name = claude ? 'Claude' : tool;
+  if (claude) figure($('card-art').querySelector('.figure'), 'hello');
+  card(claude ? 'claude' : 'codex', asks ? `${name} has a question` : `${name} is done`, title, asks ? 8000 : 5000, 'ai');
+});
+
+/* ---------- Volume, brightness and battery ---------- */
+const SIGNS = {
+  volume: 'M3.500 7.800v4.400h2.800l3.700 3.200V4.600L6.300 7.800zM13 7.500a3.600 3.600 0 0 1 0 5M15.300 5.200a6.800 6.800 0 0 1 0 9.600',
+  muted: 'M3.500 7.800v4.400h2.800l3.700 3.200V4.600L6.300 7.800zM13 8l4 4M17 8l-4 4',
+  brightness: 'M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M4.700 15.300l1-1M14.300 5.700l1-1',
+  power: 'M11 2.800 5.200 11h4.300L9 17.200 14.800 9h-4.300z',
+};
+function wide(kind, sign, text, value, ms) {
+  const box = $('wide');
+  box.dataset.kind = kind;
+  box.querySelector('path').setAttribute('d', SIGNS[sign]);
+  $('wide-text').textContent = text;
+  $('wide-text').hidden = !text;
+  $('wide-track').hidden = Boolean(text);
+  $('cell').hidden = !text;
+  $('wide-value').textContent = text ? `${value}%` : value;
+  (text ? $('cell') : $('wide-track')).firstElementChild.style.transform = `scaleX(${value / 100})`;
+  tell({ shape: 'wide' }, ms);
+}
+
+let plugged = -Infinity; // Windows also changes the brightness when the charger is plugged in
+const levels = {};
+island.onLevel?.(({ kind, value, muted }) => {
+  const same = levels[kind] === value;
+  levels[kind] = value;
+  if (open || (news && news.shape === 'card' && news.tab) || (kind === 'brightness' && performance.now() - plugged < 3000)) return;
+  wide(kind, muted ? 'muted' : kind, '', muted ? 0 : value, 1600);
+  if (same || value === 0 || value === 100) again($('wide'), 'ends');
+});
+
 $('media').hidden = !island.media;
 for (const button of document.querySelectorAll('[data-media]')) {
   button.addEventListener('click', () => island.media(button.dataset.media));
@@ -662,6 +815,23 @@ navigator.getBattery?.().then((battery) => {
     $('battery').title = battery.charging ? 'Charging' : 'Battery';
   };
   show();
+  let charging = battery.charging;
+  let warned = battery.level <= 0.2 ? (battery.level <= 0.1 ? 10 : 20) : 100;
+  const watch = () => {
+    const percent = Math.round(battery.level * 100);
+    if (battery.charging !== charging) {
+      charging = battery.charging;
+      plugged = performance.now();
+      if (charging) { warned = 100; wide('charging', 'power', 'Charging', percent, 3200); }
+      return;
+    }
+    // Warns once at 20 and once at 10 percent.
+    const step = percent <= 10 ? 10 : percent <= 20 ? 20 : 100;
+    if (!charging && step < warned) wide('battery', 'power', 'Low battery', percent, 6000);
+    if (!charging) warned = Math.min(warned, step);
+  };
+  battery.addEventListener('levelchange', watch);
+  battery.addEventListener('chargingchange', watch);
   for (const change of ['levelchange', 'chargingchange', 'chargingtimechange']) battery.addEventListener(change, show);
 }).catch(() => {});
 
@@ -687,6 +857,7 @@ for (const button of document.querySelectorAll('[data-pace]')) {
   button.addEventListener('click', () => { showPace(button.dataset.pace); island.setPace?.(button.dataset.pace); });
 }
 $('auto-hide').addEventListener('change', () => { autoHide = $('auto-hide').checked; tuck(); island.setAutoHide(autoHide); });
+for (const name of ['songs', 'levels', 'alerts']) $(name).addEventListener('change', () => island.setOption?.(name, $(name).checked));
 $('startup').addEventListener('change', () => island.setStartup($('startup').checked));
 $('recording').addEventListener('change', () => island.pause(!$('recording').checked));
 $('keep-clear').addEventListener('change', () => island.setKeepClear($('keep-clear').checked));
@@ -789,6 +960,8 @@ island.state().then((state) => {
   $('move-aside').checked = state.moveAside;
   $('auto-hide').checked = autoHide = Boolean(state.autoHide);
   $('startup').checked = state.startup;
+  for (const name of ['songs', 'levels', 'alerts']) $(name).checked = state[name] ?? true;
+  if (state.song) showSong(state.song);
   $('startup-row').hidden = !island.setStartup;
   $('auto-hide-row').hidden = !island.setAutoHide;
   if (!island.hide) $('close').textContent = 'Quit';

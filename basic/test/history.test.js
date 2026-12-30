@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { History, MAX_ITEMS, MAX_CHARS } = require('../src/history');
+const { History, MAX_ITEMS, MAX_CHARS, MAX_PICTURES } = require('../src/history');
 
 const previews = (h, q) => h.search(q).map((i) => i.preview);
 
@@ -37,4 +37,19 @@ test('search ignores case; the full text is kept', () => {
   const [hit] = h.search('WORLD');
   assert.ok(hit.preview.startsWith('Hello World'));
   assert.equal(h.get(hit.id).text, long);
+});
+
+test('pictures are listed, found, never pinned, and only a few are kept', () => {
+  const h = new History();
+  h.add('text');
+  for (let i = 0; i < MAX_PICTURES + 3; i++) h.addPicture({ png: Buffer.from([i, 1]), thumb: Buffer.from([i]), width: 640, height: 480 });
+  h.addPicture({ png: Buffer.from([9, 1]), thumb: Buffer.from([9]), width: 640, height: 480 }); // known already
+  const all = h.search();
+  assert.equal(all.filter((i) => i.picture).length, MAX_PICTURES);
+  assert.equal(all[0].preview, 'Picture 640 × 480');
+  assert.equal(h.get(all[0].id).png[0], 9);
+  h.togglePin(all[0].id);
+  assert.deepEqual(h.pinnedTexts(), []);
+  assert.equal(h.newest(), 'text');
+  assert.equal(h.search('picture').length, MAX_PICTURES);
 });

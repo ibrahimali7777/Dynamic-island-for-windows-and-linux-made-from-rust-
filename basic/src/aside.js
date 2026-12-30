@@ -11,7 +11,10 @@ const GW_OWNER = 4;
 const GWL_STYLE = -16;
 const GWL_EXSTYLE = -20;
 const WS_FRAME = 0x00c00000 | 0x00040000; // title bar or resizable edge
+const WS_EX_TOPMOST = 0x8;
+const WS_EX_TRANSPARENT = 0x20;
 const WS_EX_TOOLWINDOW = 0x80;
+const WS_EX_NOACTIVATE = 0x08000000;
 const DWMWA_CLOAKED = 14;
 // Keep the size and order, do not activate, do not wait. Chrome and Edge refuse to be moved
 // while maximized if they are asked first, so the last one skips asking.
@@ -31,6 +34,8 @@ class Aside {
     const koffi = require('koffi');
     const user = koffi.load('user32.dll');
     koffi.struct('ASIDE_RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
+    this.shell = user.func('intptr_t __stdcall GetShellWindow()');
+    this.find = user.func('intptr_t __stdcall FindWindowW(str16 name, str16 title)');
     this.top = user.func('intptr_t __stdcall GetTopWindow(intptr_t h)');
     this.next = user.func('intptr_t __stdcall GetWindow(intptr_t h, uint32_t cmd)');
     this.visible = user.func('int32_t __stdcall IsWindowVisible(intptr_t h)');
@@ -58,12 +63,42 @@ class Aside {
       const pid = [0];
       this.processOf(h, pid);
       if (pid[0] === process.pid) continue; // the island must not push itself away
-      const cloaked = [0];
-      this.attribute(h, DWMWA_CLOAKED, cloaked, 4);
-      const rect = cloaked[0] ? null : this.rect(h);
+      const rect = this.cloaked(h) ? null : this.rect(h);
       if (rect) found.push({ h, rect, max: Boolean(this.maximized(h)) });
     }
     return found;
+  }
+
+  // True if a full-screen app covers this whole screen, in real pixels. Looks at the
+  // windows from front to back; the first ordinary one in the middle decides.
+  fullscreen(screen) {
+    if (!this.supported) return false;
+    const middle = { left: (screen.left + screen.right) / 2, top: (screen.top + screen.bottom) / 2 };
+    middle.right = middle.left + 1;
+    middle.bottom = middle.top + 1;
+    const desktop = [this.shell(), this.find('Progman', null), this.find('WorkerW', null)].map(Number);
+    let h = this.top(0);
+    for (let i = 0; Number(h) && i < 5000; i++, h = this.next(h, GW_HWNDNEXT)) {
+      if (!this.visible(h) || this.minimized(h) || desktop.includes(Number(h))) continue;
+      if (this.style(h, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) continue;
+      const r = this.rect(h);
+      if (!r || !overlaps(r, middle) || this.cloaked(h) || Number(this.next(h, GW_OWNER))) continue; // not the dialogs in front of it
+      return r.left <= screen.left && r.top <= screen.top && r.right >= screen.right && r.bottom >= screen.bottom
+        && !(this.maximized(h) && this.style(h, GWL_STYLE) & WS_FRAME);
+    }
+    return false;
+  }
+
+  // Hidden by Windows itself, for example because it was left on another desktop.
+  cloaked(h) {
+    const value = [0];
+    this.attribute(h, DWMWA_CLOAKED, value, 4);
+    return Boolean(value[0]);
+  }
+
+  // True while another window can cover this one, although it should always be on top.
+  buried(h) {
+    return !(this.style(h, GWL_EXSTYLE) & WS_EX_TOPMOST);
   }
 
   // True if another app's window reaches into this area. Nothing is known while

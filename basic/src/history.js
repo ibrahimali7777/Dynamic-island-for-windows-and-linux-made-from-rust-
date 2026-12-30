@@ -4,6 +4,8 @@
 const MAX_ITEMS = 100; // unpinned items kept
 const MAX_CHARS = 1_000_000; // bigger copies are ignored
 const PREVIEW_CHARS = 200;
+const MAX_PICTURES = 12;
+const MAX_PICTURE_BYTES = 24 * 1024 * 1024; // for all of them together
 
 class History {
   constructor(pinnedTexts = []) {
@@ -14,7 +16,7 @@ class History {
   // Adds text, or moves it to the front if already known. Returns true if stored.
   add(text) {
     if (!text.trim() || text.length > MAX_CHARS) return false;
-    const at = this.items.findIndex((i) => i.text === text);
+    const at = this.items.findIndex((i) => !i.png && i.text === text);
     const item = at >= 0 ? this.items.splice(at, 1)[0] : { id: this.nextId++, text, pinned: false };
     this.items.unshift(item);
     let unpinned = 0;
@@ -22,8 +24,20 @@ class History {
     return true;
   }
 
+  // `png` is the finished file and `thumb` a tiny one for the list. Pictures are only
+  // kept in memory, and only a few, because they are much bigger than text.
+  addPicture({ png, thumb, width, height }) {
+    if (!png.length || png.length > MAX_PICTURE_BYTES) return false;
+    const at = this.items.findIndex((i) => i.png?.equals(png));
+    const item = at >= 0 ? this.items.splice(at, 1)[0] : { id: this.nextId++, text: `Picture ${width} × ${height}`, png, thumb, pinned: false };
+    this.items.unshift(item);
+    let [count, bytes] = [0, 0];
+    this.items = this.items.filter((i) => !i.png || (++count <= MAX_PICTURES && (bytes += i.png.length) <= MAX_PICTURE_BYTES));
+    return true;
+  }
+
   newest() {
-    return this.items[0]?.text ?? null;
+    return this.items.find((i) => !i.png)?.text ?? null;
   }
 
   get(id) {
@@ -32,7 +46,7 @@ class History {
 
   togglePin(id) {
     const item = this.get(id);
-    if (item) item.pinned = !item.pinned;
+    if (item && !item.png) item.pinned = !item.pinned;
   }
 
   remove(id) {
@@ -54,9 +68,10 @@ class History {
     return [...hits.filter((i) => i.pinned), ...hits.filter((i) => !i.pinned)].map((i) => ({
       id: i.id,
       pinned: i.pinned,
+      ...(i.png && { picture: true }),
       preview: i.text.slice(0, PREVIEW_CHARS * 2).trim().replace(/\s+/g, ' ').slice(0, PREVIEW_CHARS),
     }));
   }
 }
 
-module.exports = { History, MAX_ITEMS, MAX_CHARS, PREVIEW_CHARS };
+module.exports = { History, MAX_PICTURES, MAX_ITEMS, MAX_CHARS, PREVIEW_CHARS };
