@@ -117,6 +117,26 @@ Hurt 'Explorer starts again' { Stop-Process -Name explorer -Force; Start-Sleep 3
 Start-Sleep 3
 Get-Process explorer -ErrorAction SilentlyContinue | Out-Null
 
+# ---------- The size of the notch ----------
+$mid = Middle
+[W]::SetCursorPos($mid, 20) | Out-Null; Start-Sleep 2
+Click ($mid - 57) 36
+[W]::SetCursorPos($mid, 160) | Out-Null
+[W]::mouse_event(0x800, 0, 0, [uint32]([uint32]::MaxValue - 119), [UIntPtr]::Zero); Start-Sleep 1 # one step of the wheel
+Click ($mid + 160) 147
+Shot 'changes-4-settings'
+Away
+[W]::PostMessage((Island), 0x112, 0xF060, 0) | Out-Null; Start-Sleep 2 # closing it leaves the notch
+Shot 'changes-4-notch'
+$in = Light ($mid + 80) 26; $out1 = Light ($mid + 100) 10; $out2 = Light $mid 40
+Check "the notch can be as big as Apple's" ($in -lt 0.1 -and $out1 -gt 0.5 -and $out2 -gt 0.5) "brightness $in inside, $out1 beside and $out2 below"
+[W]::SetCursorPos($mid + 80, 26) | Out-Null
+$t = Until { (Light ($mid - 150) 240) -lt 0.12 } 4
+Check 'and all of it opens the island' ($t -ge 0) "after $t s"
+Away
+Start-Process $exe
+Until { Fine } | Out-Null; Start-Sleep 1
+
 # ---------- Pictures ----------
 $mid = Middle
 $i = New-Object Drawing.Bitmap 320, 200; $g = [Drawing.Graphics]::FromImage($i); $g.Clear([Drawing.Color]::Orange); $g.FillEllipse([Drawing.Brushes]::Navy, 60, 20, 160, 160)

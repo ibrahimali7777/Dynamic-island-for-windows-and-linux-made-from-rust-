@@ -856,6 +856,13 @@ function showPace(name) {
 for (const button of document.querySelectorAll('[data-pace]')) {
   button.addEventListener('click', () => { showPace(button.dataset.pace); island.setPace?.(button.dataset.pace); });
 }
+function showNotch(original) {
+  document.documentElement.classList.toggle('original', original);
+  for (const b of document.querySelectorAll('[data-notch]')) b.setAttribute('aria-pressed', (b.dataset.notch === 'original') === original);
+}
+for (const button of document.querySelectorAll('[data-notch]')) {
+  button.addEventListener('click', () => { const original = button.dataset.notch === 'original'; showNotch(original); island.setNotch?.(original); });
+}
 $('auto-hide').addEventListener('change', () => { autoHide = $('auto-hide').checked; tuck(); island.setAutoHide(autoHide); });
 for (const name of ['songs', 'levels', 'alerts']) $(name).addEventListener('change', () => island.setOption?.(name, $(name).checked));
 $('startup').addEventListener('change', () => island.setStartup($('startup').checked));
@@ -960,10 +967,12 @@ island.state().then((state) => {
   $('move-aside').checked = state.moveAside;
   $('auto-hide').checked = autoHide = Boolean(state.autoHide);
   $('startup').checked = state.startup;
+  showNotch(Boolean(state.bigNotch));
   for (const name of ['songs', 'levels', 'alerts']) $(name).checked = state[name] ?? true;
   if (state.song) showSong(state.song);
   $('startup-row').hidden = !island.setStartup;
   $('auto-hide-row').hidden = !island.setAutoHide;
+  $('notch-row').hidden = !island.setNotch;
   if (!island.hide) $('close').textContent = 'Quit';
   tuck();
   // Until something is chosen, a PC with little memory gets the light version.

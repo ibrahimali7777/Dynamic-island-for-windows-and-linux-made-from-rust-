@@ -24,7 +24,7 @@
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
 - **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, glide aside while the panel is open.
-- **Hides as a small notch.** If a window sits right under the pill, it slides up into a tiny black notch so you can see your tabs. Turn on **Hide at the top until I point there** in Settings to keep it that way.
+- **Hides as a small notch.** If a window sits right under the pill, it slides up into a tiny black notch so you can see your tabs. Turn on **Hide at the top until I point there** in Settings to keep it that way. The notch can be small, or as big as on a MacBook.
 - **For slow and fast PCs.** Choose **Low-end** in Settings for a plain black look with short, simple movements, or **High-end** for the glass look and full animations.
 - **Works in the background.** Closing it leaves only the small notch, and it keeps running. Click its icon near the clock to bring the pill back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.

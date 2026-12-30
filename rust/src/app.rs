@@ -36,6 +36,7 @@ struct Saved {
     keep_clear: bool,
     move_aside: bool,
     auto_hide: bool,
+    big_notch: bool, // as big as Apple's
     songs: bool,
     levels: bool,
     alerts: bool,
@@ -66,7 +67,7 @@ enum Power {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, songs: true, levels: true, alerts: true, limits: vec![], folders: None, power: None, pace: Pace::Normal }
+        Self { pinned: vec![], note: String::new(), position: 0.5, keep_clear: true, move_aside: true, auto_hide: false, big_notch: false, songs: true, levels: true, alerts: true, limits: vec![], folders: None, power: None, pace: Pace::Normal }
     }
 }
 
@@ -238,6 +239,8 @@ struct PageState {
     move_aside: bool,
     #[serde(rename = "autoHide")]
     auto_hide: bool,
+    #[serde(rename = "bigNotch")]
+    big_notch: bool,
     power: Option<Power>,
     pace: Pace,
     startup: bool,
@@ -260,6 +263,7 @@ fn state(island: Shared, now: State<Now>) -> PageState {
         power: island.saved.power,
         pace: island.saved.pace,
         auto_hide: island.saved.auto_hide,
+        big_notch: island.saved.big_notch,
         startup: win::starts_with_windows(),
         songs: island.saved.songs,
         levels: island.saved.levels,
@@ -368,6 +372,13 @@ fn set_move_aside(island: Shared, aside: State<Aside>, on: bool) {
     let mut island = lock(&island);
     island.saved.move_aside = on;
     aside.set(on); // the switch is inside the open panel
+    island.save();
+}
+
+#[tauri::command]
+fn set_notch(island: Shared, original: bool) {
+    let mut island = lock(&island);
+    island.saved.big_notch = original;
     island.save();
 }
 
@@ -815,12 +826,16 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         if is_open {
             catching = true; // until it is closed again
         } else {
-            let hidden = covered || {
+            let (hidden, big) = {
                 let state = app.state::<Mutex<Island>>();
                 let island = lock(&state);
-                island.closed || island.saved.auto_hide
+                (covered || island.closed || island.saved.auto_hide, island.saved.big_notch)
             };
-            let (half, height) = if hidden { (33.0, 12.0) } else { (52.0, 44.0) };
+            let (half, height) = match (hidden, big) {
+                (true, false) => (33.0, 12.0),
+                (true, true) => (86.0, 31.0),
+                _ => (52.0, 44.0),
+            };
             let px = |v: f64| (v * win::scale(hwnd)).round() as i32;
             let on = (p.x - (b.left + b.right) / 2).abs() < px(half) && p.y >= b.top && p.y < b.top + px(height);
             // Never let go in the middle of a drag.
@@ -943,7 +958,7 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            set_keep_clear, set_move_aside, set_power, set_pace, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
+            set_keep_clear, set_move_aside, set_power, set_pace, set_notch, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
             set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest,
             picture, cover, set_option

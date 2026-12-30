@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('island', {
   cover: () => ipcRenderer.invoke('cover'),
   picture: (id) => ipcRenderer.invoke('picture', id),
   setOption: (name, value) => ipcRenderer.invoke('option', name, value),
+  setNotch: (original) => ipcRenderer.invoke('notch', original),
   setPace: (value) => ipcRenderer.invoke('pace', value),
   setPower: (value) => ipcRenderer.invoke('power', value),
   setAutoHide: (value) => ipcRenderer.invoke('auto-hide', value),

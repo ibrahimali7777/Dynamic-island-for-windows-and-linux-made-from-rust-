@@ -224,6 +224,13 @@ const at = (name) => {
     await page.click(`[data-pace=${name}]`);
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--pace')), value, `animation speed ${name}`);
   }
+  const notch = () => page.evaluate(() => { const { width, height } = getComputedStyle(document.getElementById('handle')); return `${width} ${height}`; });
+  assert.equal(await notch(), '76px 13px');
+  await page.click('[data-notch=original]');
+  assert.equal(await notch(), '185px 32px', "Apple's size");
+  assert.ok(await page.evaluate(() => island.state().then((s) => s.bigNotch)), 'the size is remembered');
+  await page.click('[data-notch=small]');
+  assert.equal(await notch(), '76px 13px');
   await page.click('[data-power=low]'); await page.waitForSelector('html.low');
   assert.equal(await page.evaluate(() => {
     const island = document.getElementById('island');

@@ -336,7 +336,7 @@ function watchNews() {
 }
 
 function handleMessages() {
-  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, power: saved.power, pace: saved.pace, startup: startup(), songs: saved.songs, levels: saved.levels, alerts: saved.alerts, song: song.now }));
+  handle('state', () => ({ note: saved.note, paused, keepClear: saved.keepClear, moveAside: saved.moveAside, autoHide: saved.autoHide, bigNotch: saved.bigNotch, power: saved.power, pace: saved.pace, startup: startup(), songs: saved.songs, levels: saved.levels, alerts: saved.alerts, song: song.now }));
   handle('usage', () => usage.read());
   listen('media', (name) => media(name));
   handle('cover', () => song.cover());
@@ -357,6 +357,7 @@ function handleMessages() {
     saved.pace = value;
     save();
   });
+  handle('notch', (original) => { saved.bigNotch = Boolean(original); save(); });
   handle('auto-hide', (on) => { saved.autoHide = Boolean(on); layout(); save(); });
   handle('startup', (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on), name: STARTUP }); });
   listen('rest', rest);

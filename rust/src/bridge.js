@@ -20,6 +20,7 @@
     cover: () => call('cover'),
     picture: (id) => call('picture', { id }),
     setOption: (name, on) => call('set_option', { name, on }),
+    setNotch: (original) => call('set_notch', { original }),
     setPace: (value) => call('set_pace', { value }),
     setPower: (value) => call('set_power', { value }),
     setAutoHide: (on) => call('set_auto_hide', { on }),

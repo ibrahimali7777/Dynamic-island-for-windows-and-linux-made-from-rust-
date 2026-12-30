@@ -3,7 +3,7 @@ const { app, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULTS = { pinned: [], note: '', position: 0.5, keepClear: true, moveAside: true, autoHide: false, songs: true, levels: true, alerts: true, limits: [], folders: null, power: null, pace: 'normal' };
+const DEFAULTS = { pinned: [], note: '', position: 0.5, keepClear: true, moveAside: true, autoHide: false, bigNotch: false, songs: true, levels: true, alerts: true, limits: [], folders: null, power: null, pace: 'normal' };
 const file = () => path.join(app.getPath('userData'), 'island.json');
 
 function clean(data) {
@@ -15,6 +15,7 @@ function clean(data) {
   if (typeof data.moveAside === 'boolean') out.moveAside = data.moveAside;
   for (const name of ['songs', 'levels', 'alerts']) if (typeof data[name] === 'boolean') out[name] = data[name];
   if (typeof data.autoHide === 'boolean') out.autoHide = data.autoHide;
+  if (typeof data.bigNotch === 'boolean') out.bigNotch = data.bigNotch;
   if (Array.isArray(data.limits)) out.limits = data.limits.filter((l) => Number.isFinite(l?.percent) && Number.isFinite(l.minutes) && Number.isFinite(l.resets));
   if (['slow', 'normal', 'fast', 'off'].includes(data.pace)) out.pace = data.pace;
   if (data.power === 'low' || data.power === 'high') out.power = data.power;
