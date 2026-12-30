@@ -4,20 +4,23 @@
 
 # Dynamic Island for Windows
 
-**Your copied text, folders, notes, AI limits and a chat, one glance away at the top of your screen.**
+**Your music, copied text and pictures, folders, notes, AI limits and a chat, one glance away at the top of your screen.**
 
-[**Download**](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Build it yourself](#build-it-yourself)
+[**Download**](https://github.com/ibrahimali7777/Dynamic-island-for-windows-made-from-rust-/releases/latest) · [Features](#features) · [Rust or Basic?](#rust-or-basic) · [Build it yourself](#build-it-yourself)
 
 </div>
 
 ## Features
 
-- **Clipboard history.** Everything you copy as text is kept. Search it, pin it, or click to copy it again.
+- **The song that is playing.** A new song shows its name, artist and cover, then stays in the pill as a small cover with moving bars.
+- **Volume, brightness and battery.** They show in the island when you change them, plug in the charger, or run low.
+- **Tells you when Claude is done.** When Claude Code or Codex finishes a longer task, or Claude Code asks you something, the island says so.
+- **Clipboard history.** The text and pictures you copy are kept. Search it, pin it, or click to copy it again.
 - **Claude Code page.** A little figure works while Claude works and sleeps when it does not. See what each Claude Code and Codex session is doing, your last 24 hours, and how much of your session and weekly limits is left.
 - **Chat.** Ask Claude anything, or let it explain, fix or summarize what you copied last. It uses the Claude Code already installed and signed in on your PC.
 - **Apple-like motion.** It grows out of the pill or the notch and springs into place. Choose Slow, Normal, Fast or Off in Settings.
 - **Liquid glass.** Clear glass that shows and bends what is really behind it, with icons that grow under the mouse like a dock.
-- **Music and volume.** Previous, play or pause, next, quieter and louder, for whatever is playing.
+- **Music buttons.** Previous, play or pause, next, quieter and louder, for whatever is playing.
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
 - **Windows make room.** Maximized windows start below the pill, and windows, Chrome and Edge included, glide aside while the panel is open.
@@ -25,9 +28,9 @@
 - **For slow and fast PCs.** Choose **Low-end** in Settings for a plain black look with short, simple movements, or **High-end** for the glass look and full animations.
 - **Works in the background.** Closing it leaves only the small notch, and it keeps running. Click its icon near the clock to bring the pill back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
-- **Private.** The app makes no internet connections itself. For the glass it looks at the small part of the screen behind the island; that picture stays in memory only while the glass is drawn, and is never saved or sent. Low-end mode does not look at all. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text stays in memory; pins, folders and your note are encrypted for your Windows user.
+- **Private.** The app makes no internet connections itself. For the glass it looks at the small part of the screen behind the island; that picture stays in memory only while the glass is drawn, and is never saved or sent. Low-end mode does not look at all. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text and pictures, and the name of the song, stay in memory; pins, folders and your note are encrypted for your Windows user.
 
-<img src="docs/states.png" alt="The small notch above a window, and the island coming out of it to show Copied" width="820">
+<img src="docs/news.jpg" alt="The island showing a song, Claude being done, the volume, charging and a copy" width="820">
 
 | Clipboard | AI usage |
 |---|---|
@@ -37,7 +40,7 @@
 
 ## Which file do I need?
 
-Both Windows files are on the [latest release](https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-/releases/latest) page.
+Both Windows files are on the [latest release](https://github.com/ibrahimali7777/Dynamic-island-for-windows-made-from-rust-/releases/latest) page.
 
 | Your computer | Download this | Size |
 |---|---|---|
@@ -56,7 +59,7 @@ Open the file you downloaded. The app has no paid signing certificate, so Window
 | Click a copied item | It is copied again; paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Opens or closes the panel |
 | Drag the pill or the notch | Slides it left or right |
-| Settings icon | Pick low-end or high-end, set the animation speed, pause saving, choose whether windows make room, hide it at the top, or start it with Windows |
+| Settings icon | Pick low-end or high-end, set the animation speed, pause saving, turn songs, volume and Claude news on or off, choose whether windows make room, hide it at the top, or start it with Windows |
 | Right-click its icon near the clock | Quit |
 
 ## Rust or Basic?
@@ -80,7 +83,10 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 
 ## Good to know
 
-- It saves text only, not images or files.
+- It keeps text, and the last 12 pictures (24 MB in all). Files are not kept, and pictures cannot be pinned.
+- Songs show for players that Windows itself knows about, such as Spotify, and browsers. Brightness shows for the built-in screen of a laptop, not for monitors.
+- The island stays on the main screen. When you plug in a monitor or change screens, it moves there by itself.
+- To update, open the new file. Your settings, pins and note stay.
 - Copies that a password manager marks as private are skipped. For anything else private, turn off **Save what I copy** first.
 - The AI page shows Claude Code and Codex when they run on Windows itself, not inside WSL. Claude's limits appear after you chat or press **Check my limits**, which sends one very short message on your own plan.
 - Windows does not let it move programs that run as administrator.
@@ -88,7 +94,7 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 ## Build it yourself
 
 ```
-git clone https://github.com/ibrahimali7777/Dynamic-island-for-windows-and-linux-made-from-rust-
+git clone https://github.com/ibrahimali7777/Dynamic-island-for-windows-made-from-rust-
 ```
 
 | Version | You need | Commands |
