@@ -19,7 +19,9 @@ let song = null; // { title, artist, playing, cover }
 function render() {
   const live = timer.running;
   const state = open ? 'open' : news ? news.shape : song?.playing ? 'song' : live ? 'live' : 'idle';
+  const before = el.dataset.state;
   el.dataset.state = state;
+  if (before && before !== state) pour(state);
   // Its own bubble keeps the timer in sight.
   const split = live && Boolean(PANE[state]) && Boolean(news) && !open;
   if (split) $('bubble').style.setProperty('--half', `${PANE[state][0] / 2}px`);
@@ -176,18 +178,88 @@ function clearGlass() {
 }
 island.onDesktop?.(() => drawGlass());
 
-// At most once a frame, and only moved, never drawn again.
-let gleamFrame = 0;
-window.addEventListener('pointermove', (e) => {
-  if (gleamFrame || !open || !drawnAt) return;
-  gleamFrame = requestAnimationFrame(() => {
-    gleamFrame = 0;
-    const gleam = $('gleam');
-    gleam.style.transform = `translate(${Math.round(e.clientX - middle + half)}px, ${Math.round(e.clientY - 14)}px)`;
-    gleam.classList.add('on');
-  });
-}, { passive: true });
-document.addEventListener('pointerleave', () => $('gleam').classList.remove('on'));
+/* ---------- Liquid ---------- */
+// The island moves like a drop: it stretches when it changes its shape, leans back while
+// it is dragged, and comes to rest. Only finished pictures are moved, and nothing runs
+// once it is still.
+const solid = () => !pace || document.documentElement.classList.contains('low');
+
+// A spring that swings out, from 0 back to 0.
+const SWING = Array.from({ length: 31 }, (_, i) => Math.exp(-i / 6.4) * Math.sin(i / 3.6) * 1.9);
+let pouring;
+function pour(state) {
+  pouring?.cancel();
+  if (solid() || dragging) return;
+  // Something big moves less than something small. It gets longer first, then wider.
+  const much = state === 'open' ? 0.03 : state === 'card' ? 0.05 : 0.07;
+  pouring = el.animate({ scale: SWING.map((s) => `${1 - much * 0.6 * s} ${1 + much * s}`) }, { duration: 760 * pace });
+}
+
+let hand = 0; // where the mouse is on the screen
+let sloshing = 0;
+function slosh(from) {
+  hand = from;
+  if (solid() || sloshing) return;
+  let last = 0;
+  let seen = from;
+  let lean = 0;
+  let speed = 0;
+  const step = (time) => {
+    const passed = last ? Math.min(32, time - last) : 16;
+    last = time;
+    const push = Math.max(-1, Math.min(1, (hand - seen) / passed / 1.6));
+    seen = hand;
+    // In small steps, so that it swings the same way on every screen.
+    for (let left = passed; left > 0; left -= 4) {
+      const t = Math.min(4, left) / 1000;
+      speed += ((push - lean) * 330 - speed * 15) * t;
+      lean += speed * t;
+    }
+    if (!dragging && Math.abs(lean) < 0.004 && Math.abs(speed) < 0.05) {
+      sloshing = 0;
+      el.classList.remove('sloshing');
+      el.style.transform = '';
+      return;
+    }
+    // The top hangs on the edge of the screen and the bottom comes after it.
+    if (!document.body.matches('.tucked:not(.out)')) {
+      const far = Math.min(0.3, 9 / el.offsetHeight) * lean;
+      const long = (open ? 0.012 : 0.07) * Math.abs(lean);
+      el.classList.add('sloshing');
+      const size = open ? 1 : 1.05; // as under the mouse
+      el.style.transform = `matrix(${size * (1 + long)}, 0, ${-far}, ${size * (1 - long)}, 0, 0)`;
+    }
+    sloshing = requestAnimationFrame(step);
+  };
+  sloshing = requestAnimationFrame(step);
+}
+
+// What marks the chosen button flows over from the one that was chosen before.
+function flow(from, to, size = 1) {
+  if (!from || from === to || solid() || !open) return;
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  const zoom = b.width / to.offsetWidth;
+  const mark = parseFloat(getComputedStyle(to, '::before').width) || 1;
+  const way = (a.left + a.width / 2 - b.left - b.width / 2) / zoom;
+  const start = size === 1 ? a.width / b.width : 1;
+  const long = 1 + Math.abs(way) * 0.6 / mark;
+  to.animate([
+    { opacity: 1, transform: `translateX(${way}px) scale(${start}, 1)`, easing: 'cubic-bezier(.4, 0, .7, .6)' },
+    { opacity: 1, transform: `translateX(${way * 0.45}px) scale(${long}, .8)`, offset: 0.36, easing: 'cubic-bezier(.2, .6, .3, 1)' },
+    { opacity: 1, transform: `translateX(${way * -0.02}px) scale(.96, 1.05)`, offset: 0.74, easing: 'ease-in-out' },
+    { opacity: 1, transform: 'none' },
+  ], { duration: 460 * pace, pseudoElement: '::before' });
+}
+
+function choose(which, chosen) {
+  const before = document.querySelector(`${which}[aria-pressed="true"]`);
+  for (const b of document.querySelectorAll(which)) {
+    b.setAttribute('aria-pressed', chosen(b));
+    if (chosen(b)) flow(before, b);
+  }
+}
 
 /* ---------- Slide left or right ---------- */
 for (const grip of [$('bar'), $('handle')]) grip.addEventListener('pointerdown', (e) => {
@@ -197,8 +269,13 @@ for (const grip of [$('bar'), $('handle')]) grip.addEventListener('pointerdown',
   el.classList.add('dragging');
   $('bar').setPointerCapture(e.pointerId);
   island.dragStart(e.clientX);
+  slosh(e.screenX);
 });
-$('bar').addEventListener('pointermove', () => { if (dragging) island.dragMove(); });
+$('bar').addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  island.dragMove();
+  hand = e.screenX;
+});
 $('bar').addEventListener('lostpointercapture', () => {
   if (!dragging) return;
   dragging = false;
@@ -316,11 +393,16 @@ const tabs = [...document.querySelectorAll('[role="tab"]')];
 let tabNow;
 const homePages = ['overview', 'note', 'timer'];
 function showTab(name) {
+  const dot = document.querySelector('#top nav [aria-selected="true"] .app');
+  const chip = document.querySelector('#chips [aria-selected="true"]');
   for (const tab of tabs) {
     tab.setAttribute('aria-selected', tab.dataset.tab === name || Boolean(tab.dataset.also?.split(' ').includes(name)));
     $(tab.dataset.tab).hidden = tab.dataset.tab !== name;
   }
   $('chips').hidden = !homePages.includes(name);
+  flow(dot, document.querySelector('#top nav [aria-selected="true"] .app'), 0);
+  const next = document.querySelector('#chips [aria-selected="true"]');
+  if (next) flow(chip, next);
   tabNow = name;
   watchUsage();
   if (name === 'chat' || name === 'ai') findClaude().then(() => { if (name === 'ai') showUsage(); });
@@ -874,7 +956,7 @@ navigator.getBattery?.().then((battery) => {
 function showPower(power) {
   const low = power === 'low';
   document.documentElement.classList.toggle('low', low);
-  for (const b of document.querySelectorAll('[data-power]')) b.setAttribute('aria-pressed', b.dataset.power === power);
+  choose('[data-power]', (b) => b.dataset.power === power);
   if (!low) drawGlass();
   else if (!drawing) clearGlass();
 }
@@ -886,14 +968,14 @@ function showPace(name) {
   pace = PACES[name] ?? 1;
   document.documentElement.style.setProperty('--pace', pace);
   document.documentElement.classList.toggle('still', !pace);
-  for (const b of document.querySelectorAll('[data-pace]')) b.setAttribute('aria-pressed', b.dataset.pace === name);
+  choose('[data-pace]', (b) => b.dataset.pace === name);
 }
 for (const button of document.querySelectorAll('[data-pace]')) {
   button.addEventListener('click', () => { showPace(button.dataset.pace); island.setPace?.(button.dataset.pace); });
 }
 function showNotch(original) {
   document.documentElement.classList.toggle('original', original);
-  for (const b of document.querySelectorAll('[data-notch]')) b.setAttribute('aria-pressed', (b.dataset.notch === 'original') === original);
+  choose('[data-notch]', (b) => (b.dataset.notch === 'original') === original);
 }
 for (const button of document.querySelectorAll('[data-notch]')) {
   button.addEventListener('click', () => { const original = button.dataset.notch === 'original'; showNotch(original); island.setNotch?.(original); });

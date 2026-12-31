@@ -139,8 +139,8 @@ Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "within $($
 Check 'windows glide, not jump' ($steps.Count -ge 9) "places on the way: $($steps -join ' ')"
 $a = Colour ($mid - 150) ($before + 242); $b = Colour ($mid + 150) ($before + 242)
 function Same($p, $q) { [math]::Max([math]::Max([math]::Abs($p.R - $q.R), [math]::Abs($p.G - $q.G)), [math]::Abs($p.B - $q.B)) -le 3 }
-# The violet is built in, so it is known: a little lighter on the right, where the light leaves.
-Check 'the glass has its own colour' ((Same $a @{ R = 77; G = 75; B = 161 }) -and (Same $b @{ R = 113; G = 107; B = 191 })) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
+# The violet is built in, so it is known.
+Check 'the glass has its own colour' ((Same $a @{ R = 61; G = 59; B = 145 }) -and (Same $b @{ R = 64; G = 57; B = 141 })) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
 [W]::SetCursorPos($mid - 60, 69) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1

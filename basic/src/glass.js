@@ -101,17 +101,6 @@ const Glass = (() => {
       out[at + 2] = (light + (blue - light) * VIVID) * dim + more;
     };
 
-    // Light that lies on the glass: it pools at the top left and the bottom right, and a
-    // faint streak runs across. Small pieces show less of it.
-    const sheen = (px, py) => {
-      const u = px / halfW;
-      const v = py / halfH;
-      const first = Math.exp(-1.1 * (u + 0.8) ** 2 - 1.5 * (v + 1.1) ** 2);
-      const second = Math.exp(-1.6 * (u - 0.85) ** 2 - 1.7 * (v - 1.05) ** 2);
-      const streak = Math.exp(-(((u + v * 0.55 - 0.28 + 0.1 * v * v) / 0.13) ** 2));
-      return (0.13 * first + 0.15 * second + 0.045 * streak * (1 - v * 0.5)) * (0.45 + 0.55 * power);
-    };
-
     // One spot near the edge. Puts its colour in `spot` and returns how much of it is glass.
     const spot = new Float32Array(3);
     const edge = (x, y, px, py, qx, qy, soft) => {
@@ -146,9 +135,9 @@ const Glass = (() => {
         const aimX = (toX / length) * far;
         const aimY = (toY / length) * far;
         const near = Math.exp((-depth * depth) / 98);
-        const last = 1 - smooth(1.2, 3.4, depth);
-        bx = mix(mix(bx, aimX * bend, near), aimX * reach, last);
-        by = mix(mix(by, aimY * bend, near), aimY * reach, last);
+        const line = 1 - smooth(1.2, 3.4, depth);
+        bx = mix(mix(bx, aimX * bend, near), aimX * reach, line);
+        by = mix(mix(by, aimY * bend, near), aimY * reach, line);
       }
 
       // The light comes from the top left. It is bright on the edge that faces it, and
@@ -159,10 +148,7 @@ const Glass = (() => {
       const lip = fade((depth - 0.4 + 2.3 * (1 - lit)) / 0.7);
       const rim = Math.exp(-(((depth - 3.4) / 1.9) ** 2)) * (0.05 - 0.03 * facing) * Math.min(1, power + 0.25);
       const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
-      // A fine bright line runs all the way round, and the thick edge glows softly inside it.
-      const line = Math.exp(-(((depth - 0.75) / 0.62) ** 2)) * (0.2 + 0.26 * lit ** 3);
-      const thick = (0.2 * Math.exp(-depth / 3.2) + 0.1 * Math.exp(-depth / 11)) * (0.3 + lit * lit) * (0.4 + 0.6 * power);
-      const shine = (0.42 * lip + line + thick + 0.1 * glow - rim + sheen(px, py)) * 255;
+      const shine = (0.66 * lip + 0.2 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
       // Colours bend by slightly different amounts.
       const blue = sample(x + left + bx * 0.9 * scale, y + down + by * 0.9 * scale, 0);
       const green = sample(x + left + bx * scale, y + down + by * scale, 1);
@@ -184,7 +170,7 @@ const Glass = (() => {
         // Further in nothing bends: the picture behind, a little darker.
         if (radius - qx > CALM && radius - qy > CALM) {
           const i = (Math.min(sh - 1, y + down) * sw + Math.min(sw - 1, Math.max(0, x + left))) * 4;
-          paint(out, at, pixels[i] / 256, pixels[i + 1] / 256, pixels[i + 2] / 256, sheen(px, py) * 255);
+          paint(out, at, pixels[i] / 256, pixels[i + 1] / 256, pixels[i + 2] / 256, 0);
           out[at + 3] = 255;
           continue;
         }
