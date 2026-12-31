@@ -7,6 +7,7 @@
     ...window.island,
     setInteractive: () => {},
     media: null,
+    glass: null,
     rest: null,
     chatReady: null,
     setAutoHide: null,

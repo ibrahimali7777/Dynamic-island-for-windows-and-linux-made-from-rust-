@@ -11,6 +11,7 @@ const { Aside } = require('./aside');
 const { Usage } = require('./usage');
 const { media } = require('./media');
 const { Chat } = require('./chat');
+const { pictureBehind } = require('./desktop');
 const { Song } = require('./song');
 const { Volume, watchPower } = require('./levels');
 const { Alerts } = require('./alerts');
@@ -362,6 +363,14 @@ function handleMessages() {
   listen('rest', rest);
   listen('hide', () => setClosed(true));
   listen('show', () => { if (closed) setClosed(false); });
+  handle('glass', () => {
+    const { scaleFactor } = screen.getPrimaryDisplay();
+    const b = win.getBounds();
+    return pictureBehind(Number(win.getNativeWindowHandle().readBigUInt64LE()), {
+      left: Math.round(b.x * scaleFactor), top: Math.round(b.y * scaleFactor),
+      width: Math.round(b.width * scaleFactor), height: Math.round(b.height * scaleFactor),
+    });
+  });
   const tell = (event) => {
     if (event.limits) { usage.claudeLimits = saved.limits = event.limits; save(); }
     else if (alive()) win.webContents.send('chat', event);
@@ -493,6 +502,15 @@ app.whenReady().then(() => {
   screen.on('display-removed', settle);
   for (const news of ['resume', 'unlock-screen']) powerMonitor.on(news, settle);
   watchPower(win, { onScreenOn: settle, onBrightness: (level) => { if (saved.levels) send('level', level); } });
+  if (process.platform === 'win32') {
+    // A new wallpaper, or a desktop with another one.
+    let wallpaper;
+    win.hookWindowMessage(0x1a, (what) => {
+      if (what.readUInt32LE() !== 0x14) return;
+      clearTimeout(wallpaper);
+      wallpaper = setTimeout(() => send('desktop'), 1200);
+    });
+  }
   // Closing leaves the small notch. "Quit" is in the menu of its icon near the clock.
   win.on('query-session-end', () => { quitting = true; });
   win.on('close', (e) => {

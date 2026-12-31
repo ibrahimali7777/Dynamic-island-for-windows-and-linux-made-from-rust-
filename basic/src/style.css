@@ -141,14 +141,14 @@ body.live #handle path { stroke: var(--accent); stroke-width: 1; } /* a timer is
 .tucked #island:is([data-state="idle"], [data-state="live"], [data-state="song"]) :is(.skin, #bar) { opacity: 0; }
 .tucked #island:is([data-state="idle"], [data-state="live"], [data-state="song"]) #bar { pointer-events: none; }
 
-/* Glass: glass.js draws it once per shape, always in the same colour. */
+/* Glass: glass.js draws the desktop behind, bent at the edge, once per shape. */
 .glass { display: none; }
 .lens .glass { display: block; }
 .lens .skin { background: none; }
-/* Glass throws a soft shadow in its own colour. */
-.lens .skin { box-shadow: 0 2px 8px #0f0e2375; }
-.lens .skin[data-for="card"] { box-shadow: 0 4px 14px #0f0e2375; }
-.lens .skin[data-for="open"] { box-shadow: 0 6px 20px #0f0e2375; }
+/* Glass throws a soft shadow in the colour of what is behind it. */
+.lens .skin { box-shadow: 0 2px 8px var(--cast, #0000002e); }
+.lens .skin[data-for="card"] { box-shadow: 0 4px 14px var(--cast, #00000038); }
+.lens .skin[data-for="open"] { box-shadow: 0 6px 20px var(--cast, #00000038); }
 
 #bar {
   position: absolute;

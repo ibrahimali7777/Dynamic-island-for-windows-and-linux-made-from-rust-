@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="The violet glass island open on the Home page, with a song playing, over ribbons of coloured light" width="820">
+<img src="docs/banner.jpg" alt="The clear glass island open on the Home page, over ribbons of coloured light" width="820">
 
 # Dynamic Island for Windows
 
@@ -20,7 +20,7 @@
 - **Claude Code page.** A little figure works while Claude works and sleeps when it does not. See what each Claude Code and Codex session is doing, your last 24 hours, and how much of your session and weekly limits is left.
 - **Chat.** Ask Claude anything, or let it explain, fix or summarize what you copied last. It uses the Claude Code already installed and signed in on your PC.
 - **Apple-like motion.** It grows out of the pill or the notch and springs into place. Choose Slow, Normal, Fast or Off in Settings.
-- **Liquid glass.** Deep violet glass with thin lines of light and bright, bent edges. It keeps the same colour over every wallpaper and window, with icons that grow under the mouse like a dock. It moves like a drop: it stretches as it opens, leans while you drag it, and settles.
+- **Liquid glass.** Clear glass that shows and bends what is really behind it, with icons that grow under the mouse like a dock. It moves like a drop: it stretches as it opens, leans while you drag it, and settles.
 - **Music buttons.** Previous, play or pause, next, quieter and louder, for whatever is playing.
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.
@@ -29,7 +29,7 @@
 - **For slow and fast PCs.** Choose **Low-end** in Settings for a plain black look with short, simple movements, or **High-end** for the glass look and full animations.
 - **Works in the background.** Closing it leaves only the small notch, and it keeps running. Click its icon near the clock to bring the pill back, or right-click that icon to quit.
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
-- **Private.** The app makes no internet connections itself. It never looks at your screen. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text and pictures, and the name of the song, stay in memory; pins, folders and your note are encrypted for your Windows user.
+- **Private.** The app makes no internet connections itself. For the glass it looks at the small part of the screen behind the island; that picture stays in memory only while the glass is drawn, and is never saved or sent. Low-end mode does not look at all. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text and pictures, and the name of the song, stay in memory; pins, folders and your note are encrypted for your Windows user.
 
 <img src="docs/news.jpg" alt="The island showing a screenshot, a song, Claude being done, the volume, charging and a copy" width="820">
 

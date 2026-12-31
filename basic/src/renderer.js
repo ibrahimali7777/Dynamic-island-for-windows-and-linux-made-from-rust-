@@ -46,9 +46,13 @@ function setOpen(value) {
   island.panelOpen(open); // other windows glide aside together with it
   if (!open) {
     document.activeElement?.blur();
+    // Drawing glass takes a moment, so do it while nothing moves.
+    setTimeout(() => { if (!open) lookBehind(60_000); }, 200 + 600 * pace);
     // A fast PC waits longer, so that opening it again soon is as quick as possible.
     rest(document.documentElement.classList.contains('low') ? 5000 : 15_000);
   }
+  // Windows that moved aside are no longer behind the glass.
+  else if ($('move-aside').checked) setTimeout(() => { if (open) lookBehind(); }, Math.max(420, 750 * pace));
   render();
 }
 
@@ -84,8 +88,14 @@ function enter() {
   island.setInteractive(true);
   clearTimeout(hoverTimer);
   if (open) return;
-  // A short delay stops it opening when the mouse only passes by.
-  hoverTimer = setTimeout(() => { if (hovering && !dragging) setOpen(true); }, 100);
+  // A short delay stops it opening when the mouse only passes by. The glass uses it to
+  // look at what is behind right now.
+  const looked = $('move-aside').checked ? null : lookBehind(0, true);
+  hoverTimer = setTimeout(async () => {
+    const turn = hoverTimer;
+    if (looked) await Promise.race([looked, new Promise((go) => setTimeout(go, 90))]);
+    if (turn === hoverTimer && hovering && !dragging) setOpen(true);
+  }, 100);
 }
 
 let middle = 0;
@@ -128,8 +138,9 @@ island.onClosed?.((value) => {
 });
 
 /* ---------- Glass ---------- */
-let drawnAt = 0; // the scale of the screen it was drawn for
-let drawing = false;
+let lookedAt = -Infinity;
+let looking = false;
+let lookAgain = false;
 // Width, height and radius of each shape in style.css, and how its corners bend:
 // 2 is a circle, for pills, and 4 is Apple's squircle.
 const PANE = { idle: [102, 30, 15, 2], live: [188, 30, 15, 2], song: [188, 30, 15, 2], message: [188, 30, 15, 2], wide: [204, 30, 15, 2], card: [304, 69, 34.5, 2] };
@@ -146,37 +157,34 @@ function rest(after = 5000) {
   }, after);
 }
 
-// Draws the glass once, and again only for a screen with another scale.
-async function drawGlass() {
-  const low = () => document.documentElement.classList.contains('low');
-  const scale = window.devicePixelRatio;
-  if (low() || drawing || drawnAt === scale) return;
-  drawing = true;
+// Redraws the glass when its picture of the desktop is older than `age`.
+async function lookBehind(age = 0, panelOnly = false) {
+  const low = document.documentElement.classList.contains('low');
+  if (low || !island.glass || performance.now() - lookedAt < age) return;
+  // What is behind may have changed since the drawing began, so draw once more after it.
+  if (looking) { lookAgain ||= !age && !panelOnly; return; }
+  looking = true;
   try {
-    const light = await Glass.light(scale);
+    const data = await island.glass();
+    const behind = data && await Glass.read(data, window.devicePixelRatio);
+    lookedAt = panelOnly ? -Infinity : performance.now(); // the small shapes still need a new look
+    if (!behind) { el.classList.remove('lens'); return; }
     const panel = $('panel');
-    for (const canvas of el.querySelectorAll('.glass')) {
+    for (const canvas of el.querySelectorAll(panelOnly ? '[data-for="open"] .glass' : '.glass')) {
       const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, ...SQUIRCLE];
-      await Glass.draw(canvas, light, ...pane, 14);
+      await Glass.draw(canvas, behind, ...pane, 14);
     }
-    drawnAt = scale;
-    if (low()) clearGlass();
-    else el.classList.add('lens');
+    el.style.setProperty('--cast', Glass.shadow(behind));
+    if (!document.documentElement.classList.contains('low')) el.classList.add('lens');
   } catch (err) {
     console.warn('No glass:', err);
   } finally {
-    drawing = false;
+    looking = false;
+    if (lookAgain) { lookAgain = false; lookBehind(); }
     rest();
   }
-  if (drawnAt && drawnAt !== window.devicePixelRatio) drawGlass();
 }
-// Gives the memory back.
-function clearGlass() {
-  drawnAt = 0;
-  el.classList.remove('lens');
-  for (const canvas of el.querySelectorAll('.glass')) canvas.width = canvas.height = 0;
-}
-island.onDesktop?.(() => drawGlass());
+island.onDesktop?.(() => lookBehind());
 
 /* ---------- Liquid ---------- */
 // The island moves like a drop: it stretches when it changes its shape, leans back while
@@ -280,7 +288,7 @@ $('bar').addEventListener('lostpointercapture', () => {
   if (!dragging) return;
   dragging = false;
   island.dragEnd();
-  el.classList.remove('dragging');
+  lookBehind().then(() => el.classList.remove('dragging'));
 });
 
 /* ---------- Icons that swell under the mouse ---------- */
@@ -957,8 +965,8 @@ function showPower(power) {
   const low = power === 'low';
   document.documentElement.classList.toggle('low', low);
   choose('[data-power]', (b) => b.dataset.power === power);
-  if (!low) drawGlass();
-  else if (!drawing) clearGlass();
+  if (low) for (const canvas of el.querySelectorAll('.glass')) canvas.width = canvas.height = 0; // give the memory back
+  else lookBehind();
 }
 for (const button of document.querySelectorAll('[data-power]')) {
   button.addEventListener('click', () => { showPower(button.dataset.power); island.setPower(button.dataset.power); });

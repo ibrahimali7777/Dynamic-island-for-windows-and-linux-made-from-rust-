@@ -416,6 +416,14 @@ fn set_hidden(window: WebviewWindow, island: Shared, on: bool) {
     }
 }
 
+/// What is behind the island, for the glass. Off the main thread, because Windows
+/// needs a moment to draw it.
+#[tauri::command(async)]
+fn glass(window: WebviewWindow) -> tauri::ipc::Response {
+    let picture = hwnd(&window).and_then(|own| win::picture_behind(own, win::bounds(own)?));
+    tauri::ipc::Response::new(picture.unwrap_or_default())
+}
+
 // ---------- Chat with the installed Claude Code ----------
 
 #[tauri::command(async)]
@@ -721,6 +729,9 @@ fn on_event(app: &AppHandle, event: Event) {
                 island.save();
             }
         }
+        Event::Wallpaper => {
+            let _ = window.emit("desktop", ());
+        }
         Event::Brightness(value) => {
             if app.state::<Now>().levels() {
                 let _ = window.emit("level", (Level { kind: "brightness", value, muted: false },));
@@ -773,6 +784,9 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
         match events.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok(Event::Clipboard) => read_at = Some(Instant::now() + CLIPBOARD_QUIET),
             Ok(Event::Open(open)) => is_open = open,
+            Ok(Event::Wallpaper) => {
+                later.push((Instant::now() + Duration::from_millis(1200), || Event::Wallpaper));
+            }
             Ok(event @ (Event::Settle | Event::ShellRestarted)) => {
                 // Explorer needs a moment before it listens again.
                 let first = if event == Event::Settle { 0 } else { 500 };
@@ -975,7 +989,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_keep_clear, set_move_aside, set_power, set_pace, set_notch, usage, media, panel_open, centre, folders, add_folder, open_folder, remove_folder,
             state, search, copy, pin, remove, clear, pause, save_note, set_interactive, focus, blur, drag_start, drag_move, drag_end,
-            set_auto_hide, set_startup, set_hidden, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest,
+            set_auto_hide, set_startup, set_hidden, glass, chat_ready, ask, stop_chat, check_limits, copy_text, open_claude, rest,
             picture, cover, set_option
         ])
         // Closing leaves the small notch. "Quit" is in the menu of its icon near the clock.

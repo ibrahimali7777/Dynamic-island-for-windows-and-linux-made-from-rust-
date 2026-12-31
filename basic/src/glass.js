@@ -1,62 +1,85 @@
-// Liquid glass, always in the same colour: what shines through it is a soft light made
-// here, not what is really behind the island. It is bent at the edge as real glass does.
+// Liquid glass. Takes a picture of what is behind the island and draws it as clear
+// glass would show it: hardly blurred, not too bright, and bent at the edge.
 // It is drawn once, not on every frame, and in short turns, so nothing has to wait for it.
 const Glass = (() => {
-  const CALM = 40; // this many page pixels from the edge nothing bends any more
+  const CALM = 58; // this many page pixels from the edge nothing bends any more
   const VIVID = 1.18; // colours look a little stronger through it
   const BRIGHTEST = 134; // white text is easy to read on anything darker than this
 
-  // White text has to stay easy to read, so only bright light gets darker.
+  // The glass is clear, but white text on it has to stay easy to read. So only what is
+  // bright behind it gets darker, and the rest keeps its colours.
   const DIM = Float32Array.from({ length: 256 }, (_, light) => 0.94 / Math.cbrt(1 + (light / BRIGHTEST) ** 3));
 
   const LIFT = 20; // over something dark, the glass itself is still a little bright
+
+  // Text behind the glass would make the text on it hard to read, so the more small
+  // details there are behind it, the softer it gets. A calm wallpaper stays clear.
+  function softness(bytes, w, h, scale) {
+    const step = Math.max(1, Math.round(scale)) * 4;
+    let sum = 0;
+    let count = 0;
+    for (let y = 0; y < h; y += 3) {
+      const row = y * w * 4;
+      for (let x = 0; x + step < w * 4; x += 12) { sum += Math.abs(bytes[row + x + 1] - bytes[row + x + step + 1]); count++; }
+    }
+    return 1 + 5 * smooth(1.5, 5, sum / count);
+  }
 
   // Lets everything else go first whenever a few milliseconds have passed.
   let started = 0;
   const pause = () => (performance.now() - started < 5 ? null : new Promise((go) => setTimeout(() => { started = performance.now(); go(); })));
 
-  // The light inside the glass, `w` by `h` pixels: navy and violet, with thin bright lines
-  // where round shapes meet. Every shape has a middle and a size in page pixels, its
-  // colour (red, green, blue) at the top, and how that changes over 500 pixels.
-  const SHAPES = [
-    [-260, 750, 725, [92, 92, 196], [-54, -58, -86]],
-    [315, -450, 665, [20, 22, 64], [68, 56, 126]],
-    [815, 650, 590, [70, 58, 160], [-50, -38, -94]],
-    [465, 450, 310, [30, 30, 92], [82, 66, 122]],
-  ];
-  const LINE = [170, 180, 255];
-  async function light(scale) {
-    const w = Math.round(500 * scale);
-    const h = Math.round(300 * scale);
-    const pixels = new Uint16Array(w * h * 4);
-    const colour = [0, 0, 0];
-    for (let at = 0; at < w * h; at++) {
-      const x = at % w;
-      const y = (at - x) / w;
-      if (!x && y % 4 === 0) await pause();
-      const px = x / scale;
-      const py = y / scale;
-      const across = (710 + px) / 1920;
-      colour[0] = 22 + 40 * across;
-      colour[1] = 24 + 22 * across;
-      colour[2] = 62 + 60 * across;
-      for (const [cx, cy, size, top, more] of SHAPES) {
-        const depth = size - Math.hypot(px - cx, py - cy);
-        if (depth < -20) continue;
-        const inside = 1 / (1 + Math.exp(-depth));
-        const off = (depth - 1.25) ** 2;
-        const line = 0.23 * Math.exp(-off / 7.6) + 0.18 * Math.exp(-off / 48);
-        for (let c = 0; c < 3; c++) colour[c] = mix(colour[c], top[c] + (more[c] * py) / 500, inside) + LINE[c] * line;
+  // Three quick box blurs look like one smooth blur.
+  async function blur(from, w, h, radius) {
+    let a = Uint16Array.from(from, (v) => v * 256); // half the memory of ordinary numbers, and still exact enough
+    let b = new Uint16Array(a.length);
+    const size = radius * 2 + 1;
+    const line = (count, step, start) => {
+      const last = start + (count - 1) * step;
+      for (let c = 0; c < 3; c++) {
+        let sum = a[start + c] * (radius + 1);
+        for (let i = 1; i <= radius; i++) sum += a[Math.min(start + i * step, last) + c];
+        for (let i = 0; i < count; i++) {
+          const at = start + i * step;
+          b[at + c] = sum / size;
+          sum += a[Math.min(at + (radius + 1) * step, last) + c] - a[Math.max(at - radius * step, start) + c];
+        }
       }
-      const i = at * 4;
-      for (let c = 0; c < 3; c++) pixels[i + 2 - c] = Math.min(255, colour[c]) * 256;
+    };
+    for (let pass = 0; pass < 3; pass++) {
+      for (let y = 0; y < h; y++) { line(w, 4, y * w * 4); if (y % 8 === 0) await pause(); }
+      [a, b] = [b, a];
+      for (let x = 0; x < w; x++) { line(h, w * 4, x * 4); if (x % 8 === 0) await pause(); }
+      [a, b] = [b, a];
     }
+    return a;
+  }
+
+  // `data` is what the app sends: width, height, then blue, green, red and one unused byte per pixel.
+  async function read(data, scale) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const [w, h] = new Uint32Array(bytes.slice(0, 8).buffer);
+    if (!w || !h || bytes.length !== 8 + w * h * 4) return null;
+    const picture = bytes.subarray(8);
+    const pixels = await blur(picture, w, h, Math.max(1, Math.round(softness(picture, w, h, scale) * scale)));
     return { w, h, pixels, scale };
   }
 
   const mix = (a, b, t) => a + (b - a) * t;
   const smooth = (from, to, v) => { const t = Math.min(1, Math.max(0, (v - from) / (to - from))); return t * t * (3 - 2 * t); };
   const fade = (v) => 1 / (1 + Math.exp(1.7 * v)); // half at the line itself, nothing far inside
+
+  // Real glass throws a shadow in the colour of the light that went through it, never grey.
+  function shadow({ w, h, pixels }) {
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 16) {
+      for (let c = 0; c < 3; c++) sum[c] += pixels[(y * w + x) * 4 + c];
+      count++;
+    }
+    const [blue, green, red] = sum.map((v) => Math.round((v / count / 256) * 0.3));
+    return `rgb(${red} ${green} ${blue} / .46)`;
+  }
 
   // Draws a piece of glass of this size (in page pixels), hanging from the top centre.
   // `corner` is 2 for a circle and 4 for Apple's squircle, the same as in style.css.
@@ -123,7 +146,7 @@ const Glass = (() => {
       if (py < 0) ny = -ny;
 
       // A lens that bends most at its rim.
-      const bend = (Math.exp(-depth / 5) * 51.6 + Math.max(0, 4 - depth) * 3) * power;
+      const bend = (Math.exp(-depth / 5) * 42 + Math.exp(-depth / 13) * 26 + Math.max(0, 4 - depth) * 3) * power;
       let bx = -nx * bend;
       let by = -ny * bend;
       // The rim itself looks at the middle of the glass, so what it shows runs on around the corners.
@@ -134,10 +157,10 @@ const Glass = (() => {
         const far = reach >= radius ? Math.min(1.4, Math.max(1, (length + depth) / reach)) : 1;
         const aimX = (toX / length) * far;
         const aimY = (toY / length) * far;
-        const near = Math.exp((-depth * depth) / 98);
-        const line = 1 - smooth(1.2, 3.4, depth);
-        bx = mix(mix(bx, aimX * bend, near), aimX * reach, line);
-        by = mix(mix(by, aimY * bend, near), aimY * reach, line);
+        const near = Math.exp((-depth * depth) / 260);
+        const last = 1 - smooth(1.2, 3.4, depth);
+        bx = mix(mix(bx, aimX * bend, near), aimX * reach, last);
+        by = mix(mix(by, aimY * bend, near), aimY * reach, last);
       }
 
       // The light comes from the top left. It is bright on the edge that faces it, and
@@ -148,7 +171,9 @@ const Glass = (() => {
       const lip = fade((depth - 0.4 + 2.3 * (1 - lit)) / 0.7);
       const rim = Math.exp(-(((depth - 3.4) / 1.9) ** 2)) * (0.05 - 0.03 * facing) * Math.min(1, power + 0.25);
       const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
-      const shine = (0.66 * lip + 0.2 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
+      // A fine line of light runs all the way round.
+      const line = 0.3 * Math.exp(-(((depth - 0.7) / 0.55) ** 2));
+      const shine = (0.62 * lip + 0.2 * fade((depth - 0.7) / 0.35) + line + 0.1 * glow - rim) * 255;
       // Colours bend by slightly different amounts.
       const blue = sample(x + left + bx * 0.9 * scale, y + down + by * 0.9 * scale, 0);
       const green = sample(x + left + bx * scale, y + down + by * scale, 1);
@@ -204,5 +229,5 @@ const Glass = (() => {
     canvas.getContext('2d').putImageData(image, 0, 0);
   }
 
-  return { light, draw };
+  return { read, draw, shadow };
 })();

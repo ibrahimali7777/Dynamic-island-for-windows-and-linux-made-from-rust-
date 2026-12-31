@@ -67,7 +67,7 @@ function Until([scriptblock]$ready, $limit = 6) {
   [math]::Round($t.Elapsed.TotalSeconds, 2)
 }
 
-# A wallpaper that is reddish on the left and bluish on the right, which the glass must not take on.
+# A wallpaper that is reddish on the left and bluish on the right, to see it through the glass.
 $wall = Join-Path $env:TEMP 'wall.bmp'
 $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $i = New-Object Drawing.Bitmap $size.Width, $size.Height
@@ -138,9 +138,7 @@ Shot 'windows-3-open'
 Check 'pointing at it opens it' ($opened -ge 0 -and $opened -lt 1.5) "within $($opened + 1) s"
 Check 'windows glide, not jump' ($steps.Count -ge 9) "places on the way: $($steps -join ' ')"
 $a = Colour ($mid - 150) ($before + 242); $b = Colour ($mid + 150) ($before + 242)
-function Same($p, $q) { [math]::Max([math]::Max([math]::Abs($p.R - $q.R), [math]::Abs($p.G - $q.G)), [math]::Abs($p.B - $q.B)) -le 3 }
-# The violet is built in, so it is known.
-Check 'the glass has its own colour' ((Same $a @{ R = 61; G = 59; B = 145 }) -and (Same $b @{ R = 64; G = 57; B = 141 })) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
+Check 'the wallpaper shows through the glass' ($a.R -gt $a.B + 8 -and $b.B -gt $b.R + 8) "left $($a.R),$($a.G),$($a.B), right $($b.R),$($b.G),$($b.B)"
 [W]::SetCursorPos($mid - 60, 69) | Out-Null; Start-Sleep -Milliseconds 300
 [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 1
@@ -198,7 +196,7 @@ $high = Memory
 Start-Sleep 1
 Click ($mid - 57) ($before + 36)
 Shot 'windows-7-settings'
-# When windows stay where they are, the glass still has the same colour.
+# When windows stay where they are, the glass shows the window behind it.
 Click ($mid + 187) ($before + 177)
 [W]::SetCursorPos(5, 700) | Out-Null
 $green = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', ($form -f 'GreenTest', "`$f.BackColor = 'LimeGreen'; `$f.StartPosition = 'Manual'; `$f.Bounds = New-Object Drawing.Rectangle $($mid - 400), 0, 800, 500")
@@ -207,7 +205,7 @@ Start-Sleep 5
 Start-Sleep 2
 Shot 'windows-7-glass'
 $c = Colour ($mid - 150) ($before + 242)
-Check 'the glass keeps its colour over another window' ((TopOf 'GreenTest') -lt 100 -and (Same $a $c)) "$($a.R),$($a.G),$($a.B) before, now colour $($c.R),$($c.G),$($c.B), window top at $(TopOf 'GreenTest')"
+Check 'the glass shows the window behind it' ((TopOf 'GreenTest') -lt 100 -and $c.G -gt $c.R + 30 -and $c.G -gt $c.B + 30) "colour $($c.R),$($c.G),$($c.B), window top at $(TopOf 'GreenTest')"
 Stop-Process -Id $green.Id
 [W]::SetCursorPos(5, 700) | Out-Null
 Start-Sleep 2
