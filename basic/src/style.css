@@ -268,7 +268,7 @@ body.live [data-state="song"] #live-time { display: block; margin-right: auto; m
   transition: opacity calc(.14s * var(--pace)), visibility calc(.14s * var(--pace)), transform calc(.46s * var(--pace)) var(--quick);
 }
 [data-state="open"] #panel { opacity: 1; visibility: visible; transform: none; transition: opacity calc(.3s * var(--pace)) calc(.12s * var(--pace)), transform calc(.8s * var(--pace)) var(--spring), visibility 0s; }
-[data-state="open"] #panel :is(button, input, textarea, label, ul, .card) { pointer-events: auto; }
+[data-state="open"] #panel :is(button, input, textarea, label, ul, .card, #settings, #chat-log) { pointer-events: auto; }
 section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; }
 /* What is inside comes in one after the other. */
 [data-state="open"] section > * { animation: rise calc(.5s * var(--pace)) var(--spring) backwards; }

@@ -220,6 +220,15 @@ const at = (name) => {
     setTimeout(() => { box.scrollTop = 0; done(seen); }, 900);
   }));
   assert.ok(stops.length >= 4 && stops.at(-1) === 50, `the wheel glides: ${stops}`);
+  // It works everywhere on the page: on a row, on one with buttons, and between two of them.
+  const rows = await page.$$eval('#settings > *', (all) => all.slice(0, 3).map((row) => { const r = row.getBoundingClientRect(); return [r.left + 90, r.top + r.height / 2, r.bottom + 2]; }));
+  for (const [x, y] of [...rows.map(([left, middle]) => [left, middle]), ...rows.map(([left, , gap]) => [left, gap])]) {
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 60);
+    await page.waitForFunction(() => document.getElementById('settings').scrollTop === 60).catch(() => assert.fail(`the wheel does nothing at ${x}, ${y}`));
+    await page.evaluate(() => { document.getElementById('settings').scrollTop = 0; });
+    await page.waitForTimeout(120);
+  }
   for (const [name, value] of [['slow', '1.7'], ['off', '0'], ['normal', '1']]) {
     await page.click(`[data-pace=${name}]`);
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--pace')), value, `animation speed ${name}`);

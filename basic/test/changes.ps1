@@ -27,7 +27,6 @@ public static class W {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int i, ref Mode m);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettings(ref Mode m, uint f);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   public static bool Cloaked(IntPtr h) { int v; DwmGetWindowAttribute(h, 14, out v, 4); return v != 0; }
   public static int Top() { var r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); return r.T; }
   public static int Resize(int w, int h) { var m = new Mode(); m.Size = (short)Marshal.SizeOf(m); EnumDisplaySettings(null, -1, ref m); m.Width = w; m.Height = h; m.Fields = 0x180000; return ChangeDisplaySettings(ref m, 0); }
@@ -120,17 +119,14 @@ Get-Process explorer -ErrorAction SilentlyContinue | Out-Null
 
 # ---------- The size of the notch ----------
 $mid = Middle
-[W]::SetCursorPos($mid, 160) | Out-Null
-# The shortcut also gives it the keyboard. On a server the wheel turns only the window that has that.
-[W]::Press(0x11, 0x10, 0x20); Start-Sleep 2
+[W]::SetCursorPos($mid, 20) | Out-Null; Start-Sleep 2
 Click ($mid - 57) 36
-[W]::SetCursorPos($mid, 160) | Out-Null; Start-Sleep -Milliseconds 300
+[W]::SetCursorPos($mid, 160) | Out-Null; Start-Sleep -Milliseconds 300 # between two rows
 function Rows { $i2 = Picture; $o = foreach ($y in 60..240) { [int]($i2.GetPixel($mid + 215, $y).GetBrightness() * 100) }; $i2.Dispose(); $o -join ' ' }
 $still = Rows
 [W]::mouse_event(0x800, 0, 0, [uint32]([uint32]::MaxValue - 119), [UIntPtr]::Zero); Start-Sleep 1 # one step of the wheel
 $turned = Rows
-Check 'the wheel scrolls the settings' ($still -ne $turned) "the island has the keyboard: $([W]::GetForegroundWindow() -eq (Island))"
-Write-Host "  before $still"; Write-Host "  after  $turned"
+Check 'the wheel scrolls the settings' ($still -ne $turned) 'pointing between two rows'
 Click ($mid + 160) 147
 Shot 'changes-4-settings'
 Away
