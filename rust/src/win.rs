@@ -51,6 +51,8 @@ pub enum Event {
     ShellRestarted,
     Show,
     Quit,
+    /// The closed island was taken at `from`, when it was at `position`. The mouse is at `to` now.
+    Drag { from: i32, position: f64, to: i32, end: bool },
     /// The panel is open, whether or not windows should move for it.
     Open(bool),
 }
@@ -528,6 +530,10 @@ pub fn cursor() -> POINT {
 /// True while a mouse button is held down; for some people the right one is the main one.
 pub fn pressed() -> bool {
     [VK_LBUTTON, VK_RBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+}
+
+pub fn held() -> bool {
+    unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0 }
 }
 
 pub fn bounds(hwnd: HWND) -> Option<RECT> {

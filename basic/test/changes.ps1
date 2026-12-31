@@ -27,6 +27,9 @@ public static class W {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int i, ref Mode m);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettings(ref Mode m, uint f);
+  // The wheel turns what is under the mouse, as on any Windows 10 or 11 PC. Servers have this off.
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] static extern bool SetNumber(uint a, uint b, IntPtr v, uint c);
+  public static bool WheelUnderMouse() { return SetNumber(0x201D, 0, (IntPtr)2, 3); }
   public static bool Cloaked(IntPtr h) { int v; DwmGetWindowAttribute(h, 14, out v, 4); return v != 0; }
   public static int Top() { var r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); return r.T; }
   public static int Resize(int w, int h) { var m = new Mode(); m.Size = (short)Marshal.SizeOf(m); EnumDisplaySettings(null, -1, ref m); m.Width = w; m.Height = h; m.Fields = 0x180000; return ChangeDisplaySettings(ref m, 0); }
@@ -122,6 +125,7 @@ $mid = Middle
 [W]::SetCursorPos($mid, 20) | Out-Null; Start-Sleep 2
 Click ($mid - 57) 36
 [W]::SetCursorPos($mid, 160) | Out-Null
+[W]::WheelUnderMouse()
 [W]::mouse_event(0x800, 0, 0, [uint32]([uint32]::MaxValue - 119), [UIntPtr]::Zero); Start-Sleep 1 # one step of the wheel
 Click ($mid + 160) 147
 Shot 'changes-4-settings'

@@ -44,8 +44,8 @@ Both Windows files are on the [latest release](https://github.com/ibrahimali7777
 
 | Your computer | Download this | Size |
 |---|---|---|
-| **Windows** (recommended) | `Dynamic-Island-Windows-Rust-Setup.exe` | 1.6 MB |
-| **Windows**, basic version | `Dynamic-Island-Windows-Basic-Setup.exe` | 116 MB |
+| **Windows** (recommended) | `Dynamic-Island-Windows-Rust-Setup.exe` | 1.8 MB |
+| **Windows**, basic version | `Dynamic-Island-Windows-Basic-Setup.exe` | 117 MB |
 
 ### Windows
 
@@ -68,16 +68,16 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 
 | | Basic | Rust |
 |---|---|---|
-| Installer | 116 MB | **1.6 MB** |
-| Installed | 361 MB | **4.8 MB** |
-| Pill appears | 0.35 s | **0.08 s** |
-| Ready to use | **0.72 s** | 0.95 s |
-| Ready to use, very first start | **1.7 s** | 8.1 s |
-| "Copied" shows after a copy | 0.43 s | **0.37 s** |
-| Searching 100 long items | 0.55 ms | **0.08 ms** |
-| Memory while closed, soon after starting, High-end | **9 MB** | 12 MB |
-| Memory while closed, half a minute after use, Low-end | 29 MB | **10 MB** |
-| Processor at rest (one core) | **1.2%** | 1.6% |
+| Installer | 117 MB | **1.8 MB** |
+| Installed | 361 MB | **5.1 MB** |
+| Pill appears | 0.38 s | **0.08 s** |
+| Ready to use | **0.79 s** | 1.04 s |
+| Ready to use, very first start | **1.8 s** | 7.3 s |
+| "Copied" shows after a copy | 0.43 s | **0.29 s** |
+| Searching 100 long items | 0.58 ms | **0.10 ms** |
+| Memory while closed, soon after starting, High-end | **8 MB** | 12 MB |
+| Memory while closed, half a minute after use, Low-end | 34 MB | **9 MB** |
+| Processor at rest (one core) | 1.6% | **1.1%** |
 
 "Ready to use" and "Copied" include the opening animation at Normal speed. The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. Memory is what the app holds in RAM while the island is closed: it hands back what it does not need, and uses more while it is open. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 

@@ -163,6 +163,16 @@ impl Island {
         win::place(window, x, y, width, height);
     }
 
+    fn drag_to(&mut self, window: HWND, x: i32) {
+        let Some((from, position)) = self.drag else { return };
+        let screen = win::screen();
+        let room = f64::from(screen.right - screen.left) - WIDTH * win::screen_scale();
+        if room > 0.0 {
+            self.saved.position = (position + f64::from(x - from) / room).clamp(0.0, 1.0);
+            self.place(window);
+        }
+    }
+
     /// Sets everything again, because Windows can forget it when screens change.
     fn again(&mut self, window: HWND) {
         self.strip.renew();
@@ -590,13 +600,9 @@ fn drag_start(window: WebviewWindow, island: Shared, x: f64) {
 
 #[tauri::command]
 fn drag_move(window: WebviewWindow, island: Shared) {
-    let mut island = lock(&island);
-    let (Some((from, position)), Some(hwnd)) = (island.drag, hwnd(&window)) else { return };
-    let screen = win::screen();
-    let room = f64::from(screen.right - screen.left) - WIDTH * win::screen_scale();
-    if room > 0.0 {
-        island.saved.position = (position + f64::from(win::cursor().x - from) / room).clamp(0.0, 1.0);
-        island.place(hwnd);
+    // A page that just woke up can be late, and the mouse is long gone then.
+    if let Some(hwnd) = hwnd(&window).filter(|_| win::pressed()) {
+        lock(&island).drag_to(hwnd, win::cursor().x);
     }
 }
 
@@ -715,6 +721,14 @@ fn on_event(app: &AppHandle, event: Event) {
             let _ = window.emit("desktop", ());
         }
         Event::Care => island.care(hwnd),
+        Event::Drag { from, position, to, end } => {
+            island.drag.get_or_insert((from, position));
+            island.drag_to(hwnd, to);
+            if end {
+                island.drag = None;
+                island.save();
+            }
+        }
         Event::Wallpaper => {
             let _ = window.emit("desktop", ());
         }
@@ -759,6 +773,8 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
     let mut care_at = Instant::now() + CARE;
     let mut later: Vec<(Instant, fn() -> Event)> = vec![]; // events to pass on in a moment
     let mut catching = false; // the mouse is on the closed island, which takes its clicks
+    let mut held = false; // the left mouse button
+    let mut taken: Option<(i32, f64, i32)> = None; // where the closed island was pressed, and the mouse since
     let send = |event| {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || on_event(&handle, event));
@@ -843,6 +859,19 @@ fn watch(window: WebviewWindow, hwnd: usize, events: Receiver<Event>) {
                 catching = on;
                 let _ = window.set_ignore_cursor_events(!on);
             }
+        }
+        // Moves it from here, because the page can still be asleep when a quick drag begins.
+        let now_held = win::held();
+        if now_held && !held && catching && !is_open {
+            taken = Some((p.x, lock(&app.state::<Mutex<Island>>()).saved.position, p.x));
+        }
+        held = now_held;
+        if let Some((from, position, last)) = taken {
+            let moved = last != from || (p.x - from).abs() > 2;
+            if moved && (p.x != last || !held) {
+                send(Event::Drag { from, position, to: p.x, end: !held });
+            }
+            taken = held.then_some((from, position, if moved { p.x } else { from }));
         }
         // The island can change under a mouse that is still, so repeat now and then.
         // While the panel is open the page only needs to know when the mouse has left it.
