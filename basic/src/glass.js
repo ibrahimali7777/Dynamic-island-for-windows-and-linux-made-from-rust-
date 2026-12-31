@@ -15,20 +15,41 @@ const Glass = (() => {
   let started = 0;
   const pause = () => (performance.now() - started < 5 ? null : new Promise((go) => setTimeout(() => { started = performance.now(); go(); })));
 
-  // The light inside the glass, `w` by `h` pixels: graphite with a hint of blue, brighter
-  // at the top left, with two soft waves that show how the edge bends.
-  function light(scale) {
+  // The light inside the glass, `w` by `h` pixels: navy and violet, with thin bright lines
+  // where round shapes meet. Every shape has a middle and a size in page pixels, its
+  // colour (red, green, blue) at the top, and how that changes over 500 pixels.
+  const SHAPES = [
+    [-260, 750, 725, [92, 92, 196], [-54, -58, -86]],
+    [315, -450, 665, [20, 22, 64], [68, 56, 126]],
+    [815, 650, 590, [70, 58, 160], [-50, -38, -94]],
+    [465, 450, 310, [30, 30, 92], [82, 66, 122]],
+  ];
+  const LINE = [170, 180, 255];
+  async function light(scale) {
     const w = Math.round(500 * scale);
     const h = Math.round(300 * scale);
     const pixels = new Uint16Array(w * h * 4);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const [px, py] = [x / scale, y / scale];
-      const wave = (at, bow, wide) => Math.exp(-(((py - at - bow * Math.sin(px / 105) - px * 0.16) / wide) ** 2));
-      const v = 66 - py * 0.1 - px * 0.012 + 62 * wave(16, 20, 26) + 46 * wave(168, -30, 34);
-      const i = (y * w + x) * 4;
-      pixels[i] = v * 1.17 * 256;
-      pixels[i + 1] = v * 0.99 * 256;
-      pixels[i + 2] = v * 0.91 * 256;
+    const colour = [0, 0, 0];
+    for (let at = 0; at < w * h; at++) {
+      const x = at % w;
+      const y = (at - x) / w;
+      if (!x && y % 4 === 0) await pause();
+      const px = x / scale;
+      const py = y / scale;
+      const across = (710 + px) / 1920;
+      colour[0] = 22 + 40 * across;
+      colour[1] = 24 + 22 * across;
+      colour[2] = 62 + 60 * across;
+      for (const [cx, cy, size, top, more] of SHAPES) {
+        const depth = size - Math.hypot(px - cx, py - cy);
+        if (depth < -20) continue;
+        const inside = 1 / (1 + Math.exp(-depth));
+        const off = (depth - 1.25) ** 2;
+        const line = 0.23 * Math.exp(-off / 7.6) + 0.18 * Math.exp(-off / 48);
+        for (let c = 0; c < 3; c++) colour[c] = mix(colour[c], top[c] + (more[c] * py) / 500, inside) + LINE[c] * line;
+      }
+      const i = at * 4;
+      for (let c = 0; c < 3; c++) pixels[i + 2 - c] = Math.min(255, colour[c]) * 256;
     }
     return { w, h, pixels, scale };
   }
@@ -127,7 +148,7 @@ const Glass = (() => {
       const lip = fade((depth - 0.4 + 2.3 * (1 - lit)) / 0.7);
       const rim = Math.exp(-(((depth - 3.4) / 1.9) ** 2)) * (0.05 - 0.03 * facing) * Math.min(1, power + 0.25);
       const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
-      const shine = (0.8 * lip + 0.24 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
+      const shine = (0.66 * lip + 0.2 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
       // Colours bend by slightly different amounts.
       const blue = sample(x + left + bx * 0.9 * scale, y + down + by * 0.9 * scale, 0);
       const green = sample(x + left + bx * scale, y + down + by * scale, 1);

@@ -151,7 +151,7 @@ async function drawGlass() {
   if (low() || drawing || drawnAt === scale) return;
   drawing = true;
   try {
-    const light = Glass.light(scale);
+    const light = await Glass.light(scale);
     const panel = $('panel');
     for (const canvas of el.querySelectorAll('.glass')) {
       const pane = PANE[canvas.parentElement.dataset.for] ?? [panel.offsetWidth, panel.offsetHeight, ...SQUIRCLE];
