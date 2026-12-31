@@ -71,14 +71,14 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 |---|---|---|
 | Installer | 117 MB | **1.8 MB** |
 | Installed | 361 MB | **5.1 MB** |
-| Pill appears | 0.39 s | **0.08 s** |
-| Ready to use | **0.80 s** | 1.05 s |
-| Ready to use, very first start | **1.5 s** | 6.9 s |
-| "Copied" shows after a copy | 0.47 s | **0.29 s** |
-| Searching 100 long items | 0.58 ms | **0.10 ms** |
-| Memory while closed, soon after starting, High-end | **10 MB** | 14 MB |
-| Memory while closed, half a minute after use, Low-end | 36 MB | **8 MB** |
-| Processor at rest (one core) | **1.0%** | 1.3% |
+| Pill appears | 0.34 s | **0.08 s** |
+| Ready to use | **0.73 s** | 0.98 s |
+| Ready to use, very first start | **2.0 s** | 16 s |
+| "Copied" shows after a copy | 0.46 s | **0.29 s** |
+| Searching 100 long items | 0.50 ms | **0.08 ms** |
+| Memory while closed, soon after starting, High-end | **8 MB** | 14 MB |
+| Memory while closed, half a minute after use, Low-end | 36 MB | **11 MB** |
+| Processor at rest (one core) | 1.6% | **1.2%** |
 
 "Ready to use" and "Copied" include the opening animation at Normal speed. The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. Memory is what the app holds in RAM while the island is closed: it hands back what it does not need, and uses more while it is open. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 
