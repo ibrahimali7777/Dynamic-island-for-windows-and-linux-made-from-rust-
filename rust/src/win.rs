@@ -8,23 +8,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_CLOAKED};
-use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetStockObject,
-    MonitorFromPoint, ReleaseDC, SelectObject, SetWindowRgn, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, DIB_RGB_COLORS, HBITMAP, HBRUSH,
-    HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
-};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, GetMonitorInfoW, GetStockObject, MonitorFromPoint, SetWindowRgn, UpdateWindow, BLACK_BRUSH, HBRUSH, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
     FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
 use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
-use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ};
+use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
 use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
 use windows::Win32::System::SystemServices::{GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
@@ -46,7 +41,6 @@ pub enum Event {
     Again,
     /// Look whether everything is still as it should be.
     Care,
-    Wallpaper,
     Brightness(u32),
     ShellRestarted,
     Show,
@@ -82,7 +76,6 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM,
         WM_HOTKEY => Some(Event::Hotkey),
         WM_DISPLAYCHANGE => Some(Event::Settle),
         WM_DPICHANGED => Some(Event::Layout),
-        WM_SETTINGCHANGE if w.0 as u32 == SPI_SETDESKWALLPAPER.0 => Some(Event::Wallpaper),
         WM_POWERBROADCAST if w.0 as u32 == PBT_APMRESUMEAUTOMATIC => Some(Event::Settle),
         // SAFETY: Windows passes a POWERBROADCAST_SETTING with this message.
         WM_POWERBROADCAST if w.0 as u32 == PBT_POWERSETTINGCHANGE => unsafe { (l.0 as *const POWERBROADCAST_SETTING).as_ref() }.and_then(power_news),
@@ -726,86 +719,6 @@ impl Aside {
             let _ = wait.recv_timeout(Duration::from_millis(500));
         }
     }
-}
-
-/// A picture of what is behind the island, for the glass. Only the small part of the
-/// screen under the island is read. The picture stays in memory just long enough to
-/// draw the glass, and is never saved or sent anywhere. Returns width, height and the pixels.
-pub fn picture_behind(own: HWND, area: RECT) -> Option<Vec<u8>> {
-    if can_leave_out() {
-        // The island is left out of pictures only for this short moment, so the user's
-        // own screenshots still show it.
-        let picture = unsafe { SetWindowDisplayAffinity(own, WDA_EXCLUDEFROMCAPTURE) }.is_ok().then(|| {
-            // Windows needs to draw the screen once more before the island is gone from it.
-            for _ in 0..2 {
-                let _ = unsafe { DwmFlush() };
-            }
-            picture(area, false)
-        });
-        let _ = unsafe { SetWindowDisplayAffinity(own, WDA_NONE) };
-        if let Some(Some(picture)) = picture {
-            return Some(picture);
-        }
-    }
-    picture(area, true)
-}
-
-/// Older versions of Windows cannot leave one window out of a picture of the screen.
-fn can_leave_out() -> bool {
-    let mut text = [0u16; 16];
-    let mut size = size_of_val(&text) as u32;
-    let read = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size))
-    };
-    let build = String::from_utf16_lossy(&text);
-    read.is_ok() && build.trim_end_matches('\0').parse::<u32>().is_ok_and(|build| build >= 19041)
-}
-
-/// Of the whole screen, or only of the wallpaper and icons.
-fn picture(area: RECT, desktop_only: bool) -> Option<Vec<u8>> {
-    const RENDER_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
-    let (width, height) = (area.right - area.left, area.bottom - area.top);
-    if width <= 0 || height <= 0 {
-        return None;
-    }
-    let mut pixels = vec![0u8; (width * height * 4) as usize];
-    let drawn = unsafe {
-        let desktop = GetShellWindow();
-        let whole = if desktop_only { bounds(desktop)? } else { area };
-        let screen = GetDC(None);
-        let canvas = |w, h| {
-            let (dc, bitmap) = (CreateCompatibleDC(Some(screen)), CreateCompatibleBitmap(screen, w, h));
-            (dc, bitmap, SelectObject(dc, bitmap.into()))
-        };
-        let remove = |(dc, bitmap, old): (HDC, HBITMAP, HGDIOBJ)| {
-            SelectObject(dc, old);
-            let _ = DeleteObject(bitmap.into());
-            let _ = DeleteDC(dc);
-        };
-        let part = canvas(width, height);
-        let copied = if desktop_only {
-            let all = canvas(whole.right - whole.left, whole.bottom - whole.top);
-            let copied = PrintWindow(desktop, all.0, RENDER_FULL_CONTENT).as_bool()
-                && BitBlt(part.0, 0, 0, width, height, Some(all.0), area.left - whole.left, area.top - whole.top, SRCCOPY).is_ok();
-            remove(all);
-            copied
-        } else {
-            BitBlt(part.0, 0, 0, width, height, Some(screen), area.left, area.top, SRCCOPY).is_ok()
-        };
-        SelectObject(part.0, part.2);
-        let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -height, biPlanes: 1, biBitCount: 32, ..Default::default() };
-        let mut info = BITMAPINFO { bmiHeader: header, ..Default::default() };
-        // SAFETY: `pixels` has room for exactly this many 32-bit pixels.
-        let read = copied && GetDIBits(part.0, part.1, 0, height as u32, Some(pixels.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS) != 0;
-        remove(part);
-        ReleaseDC(None, screen);
-        read
-    };
-    // Some desktops refuse, and give an empty picture.
-    if !drawn || desktop_only && !pixels.iter().enumerate().any(|(i, &v)| i % 4 != 3 && v > 3) {
-        return None;
-    }
-    Some([&(width as u32).to_le_bytes()[..], &(height as u32).to_le_bytes(), &pixels].concat())
 }
 
 // ---------- Starting with Windows ----------

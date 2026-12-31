@@ -1,85 +1,41 @@
-// Liquid glass. Takes a picture of what is behind the island and draws it as clear
-// glass would show it: hardly blurred, not too bright, and bent at the edge.
+// Liquid glass, always in the same colour: what shines through it is a soft light made
+// here, not what is really behind the island. It is bent at the edge as real glass does.
 // It is drawn once, not on every frame, and in short turns, so nothing has to wait for it.
 const Glass = (() => {
   const CALM = 40; // this many page pixels from the edge nothing bends any more
   const VIVID = 1.18; // colours look a little stronger through it
   const BRIGHTEST = 134; // white text is easy to read on anything darker than this
 
-  // The glass is clear, but white text on it has to stay easy to read. So only what is
-  // bright behind it gets darker, and the rest keeps its colours.
+  // White text has to stay easy to read, so only bright light gets darker.
   const DIM = Float32Array.from({ length: 256 }, (_, light) => 0.94 / Math.cbrt(1 + (light / BRIGHTEST) ** 3));
 
   const LIFT = 20; // over something dark, the glass itself is still a little bright
-
-  // Text behind the glass would make the text on it hard to read, so the more small
-  // details there are behind it, the softer it gets. A calm wallpaper stays clear.
-  function softness(bytes, w, h, scale) {
-    const step = Math.max(1, Math.round(scale)) * 4;
-    let sum = 0;
-    let count = 0;
-    for (let y = 0; y < h; y += 3) {
-      const row = y * w * 4;
-      for (let x = 0; x + step < w * 4; x += 12) { sum += Math.abs(bytes[row + x + 1] - bytes[row + x + step + 1]); count++; }
-    }
-    return 1.6 + 5.4 * smooth(1.5, 5, sum / count);
-  }
 
   // Lets everything else go first whenever a few milliseconds have passed.
   let started = 0;
   const pause = () => (performance.now() - started < 5 ? null : new Promise((go) => setTimeout(() => { started = performance.now(); go(); })));
 
-  // Three quick box blurs look like one smooth blur.
-  async function blur(from, w, h, radius) {
-    let a = Uint16Array.from(from, (v) => v * 256); // half the memory of ordinary numbers, and still exact enough
-    let b = new Uint16Array(a.length);
-    const size = radius * 2 + 1;
-    const line = (count, step, start) => {
-      const last = start + (count - 1) * step;
-      for (let c = 0; c < 3; c++) {
-        let sum = a[start + c] * (radius + 1);
-        for (let i = 1; i <= radius; i++) sum += a[Math.min(start + i * step, last) + c];
-        for (let i = 0; i < count; i++) {
-          const at = start + i * step;
-          b[at + c] = sum / size;
-          sum += a[Math.min(at + (radius + 1) * step, last) + c] - a[Math.max(at - radius * step, start) + c];
-        }
-      }
-    };
-    for (let pass = 0; pass < 3; pass++) {
-      for (let y = 0; y < h; y++) { line(w, 4, y * w * 4); if (y % 8 === 0) await pause(); }
-      [a, b] = [b, a];
-      for (let x = 0; x < w; x++) { line(h, w * 4, x * 4); if (x % 8 === 0) await pause(); }
-      [a, b] = [b, a];
+  // The light inside the glass, `w` by `h` pixels: graphite with a hint of blue, brighter
+  // at the top left, with two soft waves that show how the edge bends.
+  function light(scale) {
+    const w = Math.round(500 * scale);
+    const h = Math.round(300 * scale);
+    const pixels = new Uint16Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const [px, py] = [x / scale, y / scale];
+      const wave = (at, bow, wide) => Math.exp(-(((py - at - bow * Math.sin(px / 105) - px * 0.16) / wide) ** 2));
+      const v = 66 - py * 0.1 - px * 0.012 + 62 * wave(16, 20, 26) + 46 * wave(168, -30, 34);
+      const i = (y * w + x) * 4;
+      pixels[i] = v * 1.17 * 256;
+      pixels[i + 1] = v * 0.99 * 256;
+      pixels[i + 2] = v * 0.91 * 256;
     }
-    return a;
-  }
-
-  // `data` is what the app sends: width, height, then blue, green, red and one unused byte per pixel.
-  async function read(data, scale) {
-    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-    const [w, h] = new Uint32Array(bytes.slice(0, 8).buffer);
-    if (!w || !h || bytes.length !== 8 + w * h * 4) return null;
-    const picture = bytes.subarray(8);
-    const pixels = await blur(picture, w, h, Math.max(1, Math.round(softness(picture, w, h, scale) * scale)));
     return { w, h, pixels, scale };
   }
 
   const mix = (a, b, t) => a + (b - a) * t;
   const smooth = (from, to, v) => { const t = Math.min(1, Math.max(0, (v - from) / (to - from))); return t * t * (3 - 2 * t); };
   const fade = (v) => 1 / (1 + Math.exp(1.7 * v)); // half at the line itself, nothing far inside
-
-  // Real glass throws a shadow in the colour of the light that went through it, never grey.
-  function shadow({ w, h, pixels }) {
-    const sum = [0, 0, 0];
-    let count = 0;
-    for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 16) {
-      for (let c = 0; c < 3; c++) sum[c] += pixels[(y * w + x) * 4 + c];
-      count++;
-    }
-    const [blue, green, red] = sum.map((v) => Math.round((v / count / 256) * 0.3));
-    return `rgb(${red} ${green} ${blue} / .46)`;
-  }
 
   // Draws a piece of glass of this size (in page pixels), hanging from the top centre.
   // `corner` is 2 for a circle and 4 for Apple's squircle, the same as in style.css.
@@ -171,7 +127,7 @@ const Glass = (() => {
       const lip = fade((depth - 0.4 + 2.3 * (1 - lit)) / 0.7);
       const rim = Math.exp(-(((depth - 3.4) / 1.9) ** 2)) * (0.05 - 0.03 * facing) * Math.min(1, power + 0.25);
       const glow = fade((halfH - Math.abs(py)) / 8) * smooth(0, 16, halfW - Math.abs(px));
-      const shine = (0.66 * lip + 0.2 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
+      const shine = (0.8 * lip + 0.24 * fade((depth - 0.7) / 0.35) + 0.1 * glow - rim) * 255;
       // Colours bend by slightly different amounts.
       const blue = sample(x + left + bx * 0.9 * scale, y + down + by * 0.9 * scale, 0);
       const green = sample(x + left + bx * scale, y + down + by * scale, 1);
@@ -227,5 +183,5 @@ const Glass = (() => {
     canvas.getContext('2d').putImageData(image, 0, 0);
   }
 
-  return { read, draw, shadow };
+  return { light, draw };
 })();

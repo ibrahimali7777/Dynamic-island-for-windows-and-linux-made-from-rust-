@@ -133,7 +133,7 @@ Away
 [W]::PostMessage((Island), 0x112, 0xF060, 0) | Out-Null; Start-Sleep 2 # closing it leaves the notch
 Shot 'changes-4-notch'
 $in = Light ($mid + 80) 26; $out1 = Light ($mid + 100) 10; $out2 = Light $mid 40
-Check "the notch can be as big as Apple's" ($in -lt 0.1 -and $out1 -gt 0.5 -and $out2 -gt 0.5) "brightness $in inside, $out1 beside and $out2 below"
+Check "the notch can be as big as Apple's" ($in -lt 0.1 -and $out1 -gt $in + 0.1 -and $out2 -gt $in + 0.1) "brightness $in inside, $out1 beside and $out2 below"
 [W]::SetCursorPos($mid + 80, 26) | Out-Null
 $t = Until { (Light ($mid - 150) 240) -lt 0.12 } 4
 Check 'and all of it opens the island' ($t -ge 0) "after $t s"

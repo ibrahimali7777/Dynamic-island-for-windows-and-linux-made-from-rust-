@@ -24,7 +24,6 @@ contextBridge.exposeInMainWorld('island', {
   setStartup: (value) => ipcRenderer.invoke('startup', value),
   hide: () => ipcRenderer.send('hide'),
   show: () => ipcRenderer.send('show'),
-  glass: () => ipcRenderer.invoke('glass'),
   chatReady: () => ipcRenderer.invoke('chat-ready'),
   ask: (text, copied, fresh) => ipcRenderer.send('ask', text, copied, fresh),
   stopChat: () => ipcRenderer.send('stop-chat'),
