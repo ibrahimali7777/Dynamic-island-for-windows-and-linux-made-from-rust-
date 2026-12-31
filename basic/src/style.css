@@ -220,7 +220,10 @@ body.live [data-state="song"] #live-time { display: block; margin-right: auto; m
 #card[data-kind="codex"] #card-art { border-radius: 23.5px; background: radial-gradient(90% 90% at 50% 100%, #6f7cff, #262c73); }
 #card-art .figure { width: 40px; height: 28px; margin-top: 6px; }
 #card[data-kind="codex"] #card-art::after { content: ">_"; font: 700 17px/1 var(--font); }
-#card:not([data-kind="claude"]) .figure, #card:not([data-kind="song"]) :is(.cover, .beat) { display: none; }
+#card[data-kind="picture"] { gap: 12px; padding-left: 9px; }
+#card[data-kind="picture"] #card-art { width: 58px; height: 38px; }
+#card-picture { width: 58px; height: 38px; border-radius: 9px; corner-shape: round; box-shadow: 0 0 0 1px #ffffff40, 0 3px 9px #00000059; }
+#card:not([data-kind="picture"]) #card-picture, #card:not([data-kind="claude"]) .figure, #card:not([data-kind="song"]) :is(.cover, .beat) { display: none; }
 .words { flex: 1; min-width: 0; }
 .words > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.32; }
 #card .words > * { animation: slide calc(.42s * var(--pace)) calc(.08s * var(--pace)) var(--spring) backwards; }
@@ -392,6 +395,7 @@ ul { list-style: none; padding: 0; }
 .copies li:hover .small, .copies li:focus-within .small, .copies .pinned { opacity: 1; }
 .copies .pinned { color: var(--accent); }
 .copies .thumb { flex: none; width: 42px; height: 26px; margin: 3px 0 3px 9px; border-radius: calc(5px * var(--k)); object-fit: cover; background: #ffffff1f; }
+#list .thumb { width: 56px; height: 35px; }
 #recent-list .thumb { width: 30px; height: 19px; margin: 3px 0 3px 8px; }
 .small svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .copies .pinned svg { fill: currentColor; }

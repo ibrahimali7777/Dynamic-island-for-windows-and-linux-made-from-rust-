@@ -111,7 +111,12 @@ const at = (name) => {
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
     return image.getSize();
   });
-  await state('message'); await page.getByText('Picture copied').waitFor(); await state('idle');
+  await state('card'); await page.locator('#card-title', { hasText: 'Screenshot' }).waitFor();
+  assert.ok(await page.evaluate(() => document.getElementById('card-picture').getContext('2d').getImageData(80, 50, 1, 1).data[3] > 100), 'the screenshot is shown');
+  await shot('2-screenshot'); await page.mouse.move(250, 20); await state('open');
+  assert.ok(await page.locator('#clipboard').isVisible(), 'pointing at a screenshot opens the list');
+  await page.locator('#list .thumb').first().waitFor(); await shot('2-screenshot-list');
+  await page.mouse.move(0, 290); await page.waitForSelector('#island:not([data-state="open"])'); await state('idle');
   await copy('text after the picture'); await state('message'); await state('idle');
   await page.mouse.move(250, 20); await state('open');
   await page.click('nav [data-tab=clipboard]');

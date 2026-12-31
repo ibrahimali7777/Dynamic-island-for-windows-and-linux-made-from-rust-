@@ -239,7 +239,7 @@ impl Drop for OpenedClipboard {
 
 pub enum Clip {
     Text(String),
-    Picture(Copied),
+    Picture(Copied, bool), // and whether it is a screenshot
 }
 
 fn png_format() -> u32 {
@@ -277,11 +277,13 @@ pub fn read_clipboard(max_units: usize) -> Result<Option<Clip>> {
             if !has(png) && !has(bitmap) {
                 return Ok(None);
             }
+            // A web page also says where its picture is from.
+            let screenshot = !has(RegisterClipboardFormatW(w!("HTML Format")));
             let _open = OpenedClipboard::new(None)?;
             return Ok(if has(png) {
-                clipboard_bytes(png, MOST)?.map(|bytes| Clip::Picture(Copied::Png(bytes)))
+                clipboard_bytes(png, MOST)?.map(|bytes| Clip::Picture(Copied::Png(bytes), screenshot))
             } else {
-                clipboard_bytes(bitmap, MOST)?.map(|bytes| Clip::Picture(Copied::Bitmap(bytes)))
+                clipboard_bytes(bitmap, MOST)?.map(|bytes| Clip::Picture(Copied::Bitmap(bytes), screenshot))
             });
         }
         let _open = OpenedClipboard::new(None)?;

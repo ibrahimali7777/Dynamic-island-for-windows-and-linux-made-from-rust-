@@ -669,14 +669,14 @@ fn on_event(app: &AppHandle, event: Event) {
     let mut island = lock(&state);
     match event {
         Event::Clipboard => match win::read_clipboard(MAX_CHARS) {
-            Ok(Some(Clip::Picture(copied))) => {
+            Ok(Some(Clip::Picture(copied, screenshot))) => {
                 if !std::mem::take(&mut island.own_picture) && !island.paused {
                     let app = app.clone();
                     // A big one takes a moment to finish.
                     thread::spawn(move || {
                         let Some(picture) = picture::finish(copied) else { return };
                         if lock(&app.state::<Mutex<Island>>()).history.add_picture(picture) {
-                            let _ = app.emit("copied", (true,));
+                            let _ = app.emit("copied", (true, screenshot));
                         }
                     });
                 }

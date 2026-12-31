@@ -12,6 +12,8 @@ let autoHide = false;
 let pace = 1; // how long movements take, 1 is normal
 let closed = false; // to the background
 let covered = false;
+let shotAt = 0; // when a screenshot was taken that nobody has looked at yet
+let listOld = false; // the list of copies is not drawn again yet
 let song = null; // { title, artist, playing, cover }
 
 function render() {
@@ -33,7 +35,12 @@ function setOpen(value) {
   clearTimeout(hoverTimer);
   if (open === value) return;
   open = value;
-  if (open && news?.tab) showTab(news.tab);
+  if (open) {
+    const tab = news?.tab ?? (Date.now() - shotAt < 30_000 && 'clipboard');
+    if (tab) showTab(tab);
+    if (listOld) refreshList();
+    shotAt = 0;
+  }
   island.panelOpen(open); // other windows glide aside together with it
   if (!open) {
     document.activeElement?.blur();
@@ -386,6 +393,7 @@ async function decode(data) {
 
 async function refreshList() {
   const turn = ++searchCount;
+  listOld = false;
   const query = $('search').value;
   const [items, all] = await Promise.all([island.search(query), island.search('')]);
   if (turn !== searchCount) return; // a newer search has started
@@ -410,7 +418,29 @@ $('recent-list').classList.add('copies');
 $('search').addEventListener('input', refreshList);
 $('clear').addEventListener('click', async () => { await island.clear(); refreshList(); });
 // The lists are kept ready, so opening the panel has nothing to build.
-island.onCopied((picture) => { flash(picture ? 'Picture copied' : 'Copied'); if (open) refreshList(); else setTimeout(refreshList, 600); });
+island.onCopied((picture, screenshot) => {
+  shotAt = picture && !open ? Date.now() : 0;
+  listOld = true;
+  if (picture && !open) showPicture(screenshot);
+  else flash(picture ? 'Picture copied' : 'Copied');
+  if (open) refreshList();
+  else setTimeout(() => { if (listOld) refreshList(); }, 600);
+});
+
+// A picture that was just copied, such as a screenshot. Pointing at it opens the list.
+async function showPicture(screenshot) {
+  const newest = (await island.search('')).find((item) => item.picture);
+  if (!newest) return;
+  if (!thumbs.has(newest.id)) thumbs.set(newest.id, island.picture(newest.id).then((data) => decode(data)));
+  const image = await thumbs.get(newest.id);
+  if (!image || open) return;
+  const box = $('card-picture');
+  const scale = Math.max(box.width / image.width, box.height / image.height);
+  const context = box.getContext('2d');
+  context.clearRect(0, 0, box.width, box.height);
+  context.drawImage(image, (box.width - image.width * scale) / 2, (box.height - image.height * scale) / 2, image.width * scale, image.height * scale);
+  card('picture', screenshot ? 'Screenshot' : 'Picture copied', 'Paste it, or point here to see it', 5000, 'clipboard');
+}
 
 /* ---------- Folders ---------- */
 async function refreshFolders() {

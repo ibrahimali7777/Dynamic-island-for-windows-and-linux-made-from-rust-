@@ -15,6 +15,7 @@
 - **The song that is playing.** A new song shows its name, artist and cover, then stays in the pill as a small cover with moving bars.
 - **Volume, brightness and battery.** They show in the island when you change them, plug in the charger, or run low.
 - **Tells you when Claude is done.** When Claude Code or Codex finishes a longer task, or Claude Code asks you something, the island says so.
+- **Screenshots at hand.** Take a screenshot and it appears in the island. Point at it to see it in your list, or paste it right away.
 - **Clipboard history.** The text and pictures you copy are kept. Search it, pin it, or click to copy it again.
 - **Claude Code page.** A little figure works while Claude works and sleeps when it does not. See what each Claude Code and Codex session is doing, your last 24 hours, and how much of your session and weekly limits is left.
 - **Chat.** Ask Claude anything, or let it explain, fix or summarize what you copied last. It uses the Claude Code already installed and signed in on your PC.
@@ -30,7 +31,7 @@
 - **Out of the way when it should be.** It hides for full-screen apps and lets clicks through around it.
 - **Private.** The app makes no internet connections itself. For the glass it looks at the small part of the screen behind the island; that picture stays in memory only while the glass is drawn, and is never saved or sent. Low-end mode does not look at all. Only when you chat or press **Check my limits** does it start your own Claude Code, which contacts Anthropic. Copied text and pictures, and the name of the song, stay in memory; pins, folders and your note are encrypted for your Windows user.
 
-<img src="docs/news.jpg" alt="The island showing a song, Claude being done, the volume, charging and a copy" width="820">
+<img src="docs/news.jpg" alt="The island showing a screenshot, a song, Claude being done, the volume, charging and a copy" width="820">
 
 | Clipboard | AI usage |
 |---|---|

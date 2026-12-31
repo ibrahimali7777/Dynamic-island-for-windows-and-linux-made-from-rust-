@@ -77,7 +77,7 @@ let ownPicture = false; // the next picture is one it copied itself
 let doubts = 0; // checks in a row that found something wrong
 let repairs = 0; // of the strip, since the screens last changed
 let settling = [];
-const send = (name, value) => { if (alive()) win.webContents.send(name, value); };
+const send = (name, ...values) => { if (alive()) win.webContents.send(name, ...values); };
 const song = new Song((now) => send('song', now));
 const volume = new Volume((level) => send('level', level));
 const alerts = new Alerts((alert) => send('alert', alert));
@@ -237,7 +237,7 @@ async function checkPicture() {
   if (!alive() || !width || !height || Math.max(width, height) > MAX_SIDE) return;
   const small = Math.min(1, 96 / Math.min(width, height));
   const thumb = image.resize({ width: Math.max(1, Math.round(width * small)), height: Math.max(1, Math.round(height * small)), quality: 'good' }).toPNG();
-  if (history.addPicture({ png, thumb, width, height })) send('copied', true);
+  if (history.addPicture({ png, thumb, width, height })) send('copied', true, !item.types.includes('text/html')); // a web page also says where its picture is from
 }
 
 // Tells the page where the mouse is, so it can open and close the island.

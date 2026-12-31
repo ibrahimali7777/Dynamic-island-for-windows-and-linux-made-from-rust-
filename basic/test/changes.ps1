@@ -144,9 +144,12 @@ Until { Fine } | Out-Null; Start-Sleep 1
 # ---------- Pictures ----------
 $mid = Middle
 $i = New-Object Drawing.Bitmap 320, 200; $g = [Drawing.Graphics]::FromImage($i); $g.Clear([Drawing.Color]::Orange); $g.FillEllipse([Drawing.Brushes]::Navy, 60, 20, 160, 160)
-[Windows.Forms.Clipboard]::SetImage($i); Start-Sleep -Milliseconds 1100
-Shot 'changes-4-picture'
-Start-Sleep 2
+[Windows.Forms.Clipboard]::SetImage($i); 
+$t = Until { (Light ($mid + 100) 72) -lt 0.12 } 4
+Start-Sleep -Milliseconds 700; Shot 'changes-4-picture'
+$i2 = Picture; $found = $false; foreach ($x in ($mid - 140)..($mid - 70)) { $p = $i2.GetPixel($x, 44); if ($p.R -gt 180 -and $p.B -lt 90) { $found = $true } }; $i2.Dispose()
+Check 'a screenshot shows in the island' ($t -ge 0 -and $found) "after $t s, picture seen: $found"
+Start-Sleep 1
 Set-Clipboard 'Text after the picture'; Start-Sleep 3
 [W]::SetCursorPos($mid, 20) | Out-Null; Start-Sleep 2
 Click ($mid - 173) 36 # clipboard
