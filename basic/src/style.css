@@ -142,6 +142,11 @@ body.live #handle path { stroke: var(--accent); stroke-width: 1; } /* a timer is
 /* Glass: glass.js draws it once per shape, always in the same colour. */
 .glass { display: none; }
 .lens .glass { display: block; }
+/* A soft light inside the glass that goes along with the mouse. */
+#gleam { display: none; position: absolute; left: -130px; top: -130px; width: 260px; height: 260px; background: radial-gradient(closest-side, #c9c4ff2e, #a9a2ff14 45%, transparent); opacity: 0; transition: opacity .3s; will-change: transform; }
+.lens .skin[data-for="open"] { overflow: hidden; }
+.lens[data-state="open"] #gleam { display: block; }
+.lens[data-state="open"] #gleam.on { opacity: 1; }
 .lens .skin { background: none; }
 .lens .skin { box-shadow: 0 2px 8px #00000033; }
 .lens .skin[data-for="card"] { box-shadow: 0 4px 14px #0000003d; }

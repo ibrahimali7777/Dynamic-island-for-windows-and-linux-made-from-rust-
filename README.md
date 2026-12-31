@@ -20,7 +20,7 @@
 - **Claude Code page.** A little figure works while Claude works and sleeps when it does not. See what each Claude Code and Codex session is doing, your last 24 hours, and how much of your session and weekly limits is left.
 - **Chat.** Ask Claude anything, or let it explain, fix or summarize what you copied last. It uses the Claude Code already installed and signed in on your PC.
 - **Apple-like motion.** It grows out of the pill or the notch and springs into place. Choose Slow, Normal, Fast or Off in Settings.
-- **Liquid glass.** Deep violet glass with thin lines of light and bright, bent edges. It keeps the same colour over every wallpaper and window, with icons that grow under the mouse like a dock.
+- **Liquid glass.** Deep violet glass with thin lines of light and bright, bent edges and a soft light that follows your mouse. It keeps the same colour over every wallpaper and window, with icons that grow under the mouse like a dock.
 - **Music buttons.** Previous, play or pause, next, quieter and louder, for whatever is playing.
 - **Folders.** Open your favourite folders with one click.
 - **Focus timer and quick note.** The countdown stays visible in the pill, and the note saves itself.

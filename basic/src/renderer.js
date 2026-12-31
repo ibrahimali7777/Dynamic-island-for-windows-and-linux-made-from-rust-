@@ -176,6 +176,19 @@ function clearGlass() {
 }
 island.onDesktop?.(() => drawGlass());
 
+// At most once a frame, and only moved, never drawn again.
+let gleamFrame = 0;
+window.addEventListener('pointermove', (e) => {
+  if (gleamFrame || !open || !drawnAt) return;
+  gleamFrame = requestAnimationFrame(() => {
+    gleamFrame = 0;
+    const gleam = $('gleam');
+    gleam.style.transform = `translate(${Math.round(e.clientX - middle + half)}px, ${Math.round(e.clientY - 14)}px)`;
+    gleam.classList.add('on');
+  });
+}, { passive: true });
+document.addEventListener('pointerleave', () => $('gleam').classList.remove('on'));
+
 /* ---------- Slide left or right ---------- */
 for (const grip of [$('bar'), $('handle')]) grip.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
