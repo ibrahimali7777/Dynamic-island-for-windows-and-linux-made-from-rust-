@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="The glass island open on the Home page, with its icons growing under the mouse" width="820">
+<img src="docs/banner.jpg" alt="The violet glass island open on the Home page, with a song playing, over ribbons of coloured light" width="820">
 
 # Dynamic Island for Windows
 
@@ -37,7 +37,7 @@
 |---|---|
 | <img src="docs/clipboard.jpg" alt="Clipboard history with search"> | <img src="docs/ai-usage.jpg" alt="Claude Code limits and sessions with bars"> |
 | **Chat** | **Folders** |
-| <img src="docs/chat.jpg" alt="A chat that summarizes copied text"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts that grow under the mouse"> |
+| <img src="docs/chat.jpg" alt="A chat that summarizes copied text"> | <img src="docs/folders.jpg" alt="Colourful folder shortcuts"> |
 
 ## Which file do I need?
 
