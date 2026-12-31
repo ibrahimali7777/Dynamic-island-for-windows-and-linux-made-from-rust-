@@ -59,7 +59,7 @@ Open the file you downloaded. The app has no paid signing certificate, so Window
 | Click a copied item | It is copied again; paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Opens or closes the panel |
 | Drag the pill or the notch | Slides it left or right |
-| Settings icon | Pick low-end or high-end, set the animation speed, pause saving, turn songs, volume and Claude news on or off, choose whether windows make room, hide it at the top, or start it with Windows |
+| Settings icon | Pick low-end or high-end, set the animation speed, choose the size of the notch, pause saving, turn songs, volume and Claude news on or off, choose whether windows make room, hide it at the top, or start it with Windows |
 | Right-click its icon near the clock | Quit |
 
 ## Rust or Basic?
@@ -70,14 +70,14 @@ The same app, built twice: first with HTML, CSS and JavaScript (Electron), then 
 |---|---|---|
 | Installer | 117 MB | **1.8 MB** |
 | Installed | 361 MB | **5.1 MB** |
-| Pill appears | 0.38 s | **0.08 s** |
-| Ready to use | **0.79 s** | 1.04 s |
-| Ready to use, very first start | **1.8 s** | 7.3 s |
-| "Copied" shows after a copy | 0.43 s | **0.29 s** |
+| Pill appears | 0.39 s | **0.08 s** |
+| Ready to use | **0.80 s** | 1.05 s |
+| Ready to use, very first start | **1.5 s** | 6.9 s |
+| "Copied" shows after a copy | 0.47 s | **0.29 s** |
 | Searching 100 long items | 0.58 ms | **0.10 ms** |
-| Memory while closed, soon after starting, High-end | **8 MB** | 12 MB |
-| Memory while closed, half a minute after use, Low-end | 34 MB | **9 MB** |
-| Processor at rest (one core) | 1.6% | **1.1%** |
+| Memory while closed, soon after starting, High-end | **10 MB** | 14 MB |
+| Memory while closed, half a minute after use, Low-end | 36 MB | **8 MB** |
+| Processor at rest (one core) | **1.0%** | 1.3% |
 
 "Ready to use" and "Copied" include the opening animation at Normal speed. The two memory rows were measured at different moments, so they do not show what Low-end mode saves by itself. Memory is what the app holds in RAM while the island is closed: it hands back what it does not need, and uses more while it is open. The test is in [`bench/`](bench). The test machine has no graphics card; on a PC with one, both versions use more memory.
 
